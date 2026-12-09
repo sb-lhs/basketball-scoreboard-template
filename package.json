@@ -1,0 +1,31 @@
+{
+  "name": "basketball-scoreboard",
+  "version": "1.0.0",
+  "description": "Basketball game-day board, shared team registry, linked live stats, season totals and OBS graphics",
+  "license": "MIT",
+  "nodecg": {
+    "compatibleRange": "^2.8.0",
+    "dashboardPanels": [
+      {
+        "name": "control",
+        "title": "Basketball Game Day",
+        "width": 8,
+        "file": "control.html"
+      },
+      {
+        "name": "library",
+        "title": "Basketball Library",
+        "width": 8,
+        "file": "library.html"
+      }
+    ],
+    "graphics": [
+      { "file": "output.html", "width": 1920, "height": 1080 },
+      { "file": "scoreboard.html", "width": 1920, "height": 1080 },
+      { "file": "splash.html", "width": 1920, "height": 1080 },
+      { "file": "lower-third.html", "width": 1920, "height": 1080 },
+      { "file": "player-splash.html", "width": 1920, "height": 1080 },
+      { "file": "flyout.html", "width": 1920, "height": 1080 }
+    ]
+  }
+}

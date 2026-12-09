@@ -1,0 +1,2076 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Basketball Game Day</title>
+<style>
+  :root {
+    --bg:#080c12; --panel:#121a24; --panel2:#18232f; --line:#283647;
+    --text:#e8eef6; --mut:#8b9aac; --gold:#ffd54a; --good:#22c55e; --bad:#ef4444;
+    --accent:#3b82f6;
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; }
+  body {
+    margin:0; background:radial-gradient(1200px 700px at 50% -10%, #101c2b 0%, var(--bg) 60%);
+    color:var(--text); font-family:'Segoe UI', system-ui, -apple-system, Arial, sans-serif;
+    overflow:hidden; user-select:none; min-height:680px;
+  }
+  button, input, select { font-family:inherit; }
+  button { cursor:pointer; color:var(--text); }
+
+  #app { height:100dvh; min-height:680px; display:flex; flex-direction:column; }
+
+  /* ---------- top bar ---------- */
+  #topbar { flex:0 0 58px; display:flex; align-items:stretch; gap:8px; padding:7px 10px; border-bottom:1px solid var(--line); background:rgba(10,15,22,.9); }
+  .teamPick {
+    flex:1 1 0; min-width:0; display:flex; align-items:center; gap:8px; padding:0 12px;
+    background:linear-gradient(180deg, var(--panel2), var(--panel)); border:1px solid var(--line);
+    border-radius:12px; border-left:5px solid var(--team, #3b82f6); font-size:17px; font-weight:800;
+    letter-spacing:.4px; text-transform:uppercase;
+  }
+  .teamPick.away { flex-direction:row-reverse; text-align:right; border-left:1px solid var(--line); border-right:5px solid var(--team, #c62828); }
+  .teamPick.empty { border-left-color:var(--line); opacity:.72; border-style:dashed; }
+  .teamPick.empty.away { border-right-color:var(--line); }
+  .tpLogo { width:30px; height:30px; flex:none; display:flex; align-items:center; justify-content:center; }
+  .tpLogo img, .tpLogo video { max-width:30px; max-height:30px; object-fit:contain; }
+  .tpName { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tpTag { font-size:9px; color:var(--mut); letter-spacing:1.6px; flex:none; }
+  .tpSwap { font-size:14px; color:var(--mut); flex:none; }
+
+  .topMid { flex:0 0 330px; display:flex; align-items:center; justify-content:center; gap:6px; }
+  .periodBox { display:flex; align-items:center; gap:4px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:2px 4px; }
+  #periodSel { background:transparent; border:0; color:var(--gold); font-size:17px; font-weight:900; letter-spacing:.6px; padding:7px 4px; outline:none; text-transform:uppercase; }
+  #periodSel option { background:#141b26; color:#e8eef6; }
+  .mini { width:34px; height:38px; border-radius:9px; border:1px solid var(--line); background:var(--panel2); font-size:20px; line-height:1; }
+  .mini:active { background:#22303f; }
+  #onair { flex:none; display:flex; align-items:center; gap:7px; font-size:10px; font-weight:800; letter-spacing:1.5px; color:var(--mut); padding:0 6px; }
+  #onair .dot { width:8px; height:8px; border-radius:50%; background:var(--good); box-shadow:0 0 8px var(--good); }
+  #onair.live .dot { background:var(--gold); box-shadow:0 0 10px var(--gold); }
+  #onairTags { white-space:nowrap; }
+
+  /* ---------- board ---------- */
+  #board { flex:1 1 auto; min-height:0; display:flex; gap:8px; padding:8px; }
+  .teamCol { flex:1 1 0; min-width:0; display:flex; flex-direction:column; background:linear-gradient(180deg, rgba(24,35,47,.92), rgba(16,24,33,.92)); border:1px solid var(--line); border-radius:14px; overflow:hidden; border-top:4px solid var(--team, #3b82f6); }
+  .teamHead { flex:none; display:flex; align-items:center; gap:10px; padding:8px 10px 6px; }
+  .teamLogo { width:44px; height:44px; flex:none; display:flex; align-items:center; justify-content:center; background:rgba(255,255,255,.04); border-radius:9px; }
+  .teamLogo img, .teamLogo video { max-width:42px; max-height:42px; object-fit:contain; }
+  .teamMeta { flex:1; min-width:0; }
+  .teamName { font-size:17px; font-weight:900; letter-spacing:.5px; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .teamSub { font-size:10px; color:var(--mut); letter-spacing:1.4px; margin-top:2px; }
+  .scoreBox { display:flex; flex-direction:column; gap:8px; flex:none; width:208px; }
+  .scoreVal { width:100%; text-align:center; font-size:40px; font-weight:900; line-height:1; font-variant-numeric:tabular-nums; padding:2px 6px; border-radius:9px; background:#05080c; border:1px solid var(--line); }
+  .scoreVal:active { border-color:var(--accent); }
+  .scoreAdj { display:flex; gap:10px; }
+  .scoreAdj button { flex:1; height:44px; border-radius:9px; border:1px solid var(--line); background:var(--panel2); font-size:16px; font-weight:900; line-height:1; padding:0; }
+  .scoreAdj button.minus { color:var(--bad); border-color:rgba(239,68,68,.4); }
+  .scoreAdj button:active { background:#2a3a4c; }
+
+  .teamStats { flex:none; display:flex; align-items:center; gap:6px; padding:0 10px 8px; flex-wrap:wrap; row-gap:5px; }
+  .pill { display:flex; align-items:center; gap:5px; background:var(--panel2); border:1px solid var(--line); border-radius:9px; padding:4px 7px; font-size:10px; color:var(--mut); letter-spacing:1px; font-weight:700; }
+  .pill b { color:var(--text); font-size:17px; min-width:20px; text-align:center; font-variant-numeric:tabular-nums; }
+  .pill.warn b { color:var(--bad); }
+  .pill .adj { width:24px; height:24px; border-radius:6px; border:1px solid var(--line); background:#0e1620; font-size:15px; line-height:1; padding:0; }
+  .pill .adj:active { background:#263646; }
+  .toCall { display:flex; gap:4px; }
+  .timeoutBtn { height:28px; padding:0 10px; border-radius:9px; border:1px solid var(--gold);
+    background:rgba(255,213,74,.08); color:var(--gold); font-size:10px; font-weight:900; letter-spacing:1px; }
+  .timeoutBtn.full { background:rgba(255,213,74,.2); }
+  .timeoutBtn.run { border-color:var(--team, var(--gold)); color:var(--text); background:rgba(255,255,255,.06); }
+  .timeoutBtn:active { background:rgba(255,213,74,.32); }
+  .toggleChip { display:flex; align-items:center; gap:5px; background:var(--panel2); border:1px solid var(--line); border-radius:9px; padding:7px 8px; font-size:10px; letter-spacing:1px; font-weight:800; color:var(--mut); }
+  .toggleChip input { width:18px; height:18px; accent-color:var(--gold); margin:0; }
+  .toggleChip.on { color:#08111c; background:var(--gold); border-color:var(--gold); }
+  .toggleChip.on input { accent-color:#08111c; }
+  .toggleChip.ball.on { background:var(--good); border-color:var(--good); color:#04120a; }
+
+  .rosterScroll { flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden; -webkit-overflow-scrolling:touch; border-top:1px solid var(--line); }
+  .rosterScroll::-webkit-scrollbar { width:7px; }
+  .rosterScroll::-webkit-scrollbar-thumb { background:#324357; border-radius:4px; }
+  .prow { width:100%; padding:6px 8px 7px; border-bottom:1px solid rgba(40,54,71,.6); font-size:14px; }
+  .prow.out { background:rgba(239,68,68,.09); }
+  .prow.slot { border-bottom-style:dashed; opacity:.6; }
+  .prowMain { width:100%; display:flex; align-items:center; gap:8px; padding:0 0 5px; background:transparent; border:0; color:inherit; font:inherit; text-align:left; }
+  .prowMain:active { background:rgba(59,130,246,.16); }
+  .pnum { width:44px; flex:none; font-size:18px; font-weight:900; color:var(--gold); font-variant-numeric:tabular-nums; }
+  .pwho { flex:1; min-width:0; }
+  .pname { display:block; font-weight:800; letter-spacing:.2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ppos { font-size:9px; color:var(--mut); letter-spacing:1.4px; margin-left:6px; }
+  .pmin { flex:none; font-size:12px; font-weight:900; color:var(--mut); letter-spacing:.4px; font-variant-numeric:tabular-nums; }
+  .pout { flex:none; font-size:9px; font-weight:900; letter-spacing:1px; color:#fff; background:var(--bad); border-radius:5px; padding:3px 6px; }
+  /* Compact four-cell stat grid so five players fit without scrolling. */
+  .pstats { display:grid; grid-template-columns:1.6fr 1fr 1fr 1fr; gap:5px; }
+  .pstat { display:flex; flex-direction:column; gap:3px; min-width:0; padding:3px 4px; background:rgba(255,255,255,.03); border:1px solid rgba(40,54,71,.7); border-radius:8px; }
+  .pstatTop { display:flex; align-items:baseline; justify-content:space-between; gap:4px; min-width:0; }
+  .pstatLbl { flex:none; font-size:8px; font-weight:800; letter-spacing:.5px; color:var(--mut); }
+  .pstatVal { flex:none; text-align:right; font-size:14px; font-weight:900; font-variant-numeric:tabular-nums; }
+  .pbtns { display:flex; gap:3px; width:100%; }
+  .pbtn { flex:1 1 0; width:auto; min-width:0; height:24px; padding:0; border-radius:6px; border:1px solid var(--line); background:#0e1620; color:var(--text); font-size:11px; font-weight:900; line-height:1; font-variant-numeric:tabular-nums; }
+  .pstat.points .pbtn { font-size:10px; }
+  .pbtn:active { background:#263646; }
+  .pbtn.neg { color:var(--bad); border-color:rgba(239,68,68,.4); }
+  .pbtn:disabled { opacity:.32; }
+  .subBtn { flex:none; margin:6px 8px 8px; height:38px; border-radius:10px; border:1px solid var(--gold); background:rgba(255,213,74,.1); color:var(--gold); font-size:11px; font-weight:900; letter-spacing:1.4px; }
+  .subBtn:active { background:rgba(255,213,74,.24); }
+  .subBtn:disabled { opacity:.4; border-color:var(--line); color:var(--mut); background:var(--panel2); }
+  .emptyRoster { padding:22px 14px; text-align:center; color:var(--mut); font-size:13px; }
+
+  /* ---------- center column ---------- */
+  .centerCol { flex:0 0 250px; display:flex; flex-direction:column; gap:8px; min-height:0; }
+  .card { background:linear-gradient(180deg, rgba(24,35,47,.95), rgba(16,24,33,.95)); border:1px solid var(--line); border-radius:14px; padding:9px 10px; }
+  .cardLabel { font-size:9px; letter-spacing:2px; color:var(--mut); font-weight:800; margin-bottom:4px; }
+  .clockCard { flex:0 0 auto; }
+  .clockVal { font-size:46px; font-weight:900; line-height:1; font-variant-numeric:tabular-nums; letter-spacing:1px; text-align:center; }
+  .clockVal.running { color:var(--gold); }
+  #shotClock { font-size:40px; }
+  .clockBtns { display:flex; gap:6px; margin-top:7px; }
+  .clockBtns button { flex:1; height:38px; border-radius:9px; border:1px solid var(--line); background:var(--panel2); font-size:13px; font-weight:800; letter-spacing:1px; }
+  .clockBtns button:active { background:#2a3a4c; }
+  .clockBtns button.primary { background:var(--good); border-color:var(--good); color:#04120a; }
+  .clockBtns button.stop { background:var(--bad); border-color:var(--bad); color:#fff; }
+
+  /* score bug display settings */
+  .sbRow { display:flex; align-items:center; gap:8px; margin-bottom:7px; }
+  .sbRow:last-child { margin-bottom:0; }
+  .sbLbl { flex:1; font-size:10px; letter-spacing:1.2px; color:var(--mut); font-weight:800; }
+  .seg { display:flex; align-items:center; gap:2px; background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:2px; }
+  .seg button { height:28px; min-width:46px; border:0; border-radius:6px; background:transparent; color:var(--mut); font-size:11px; font-weight:800; letter-spacing:.6px; padding:0 8px; }
+  .seg button.on { background:var(--accent); color:#07101d; }
+  .seg b { min-width:28px; text-align:center; font-size:15px; font-weight:900; font-variant-numeric:tabular-nums; }
+  .overlayCard { flex:1 1 auto; display:flex; flex-direction:column; gap:6px; min-height:0; }
+  .overlayCard button { height:36px; border-radius:9px; border:1px solid var(--line); background:var(--panel2); font-size:11px; font-weight:800; letter-spacing:1px; }
+  .overlayCard button:active { background:#2a3a4c; }
+  .overlayCard button.hot { border-color:var(--gold); color:var(--gold); }
+  .overlayCard button.soon { height:30px; display:flex; align-items:center; justify-content:space-between;
+    padding:0 9px; border-style:dashed; color:var(--mut); opacity:.8; }
+  .overlayCard button.soon em { font-size:8px; font-style:normal; letter-spacing:1px; }
+  .hint { font-size:9px; color:var(--mut); line-height:1.35; margin-top:auto; }
+
+  /* ---------- dock ---------- */
+  #dock { flex:0 0 54px; display:flex; align-items:center; gap:8px; padding:7px 10px; border-top:1px solid var(--line); background:rgba(10,15,22,.94); }
+  #status { flex:1; min-width:0; font-size:11px; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #status.good { color:var(--good); } #status.bad { color:var(--bad); }
+  .dockBtn { height:40px; padding:0 14px; border-radius:10px; border:1px solid var(--line); background:var(--panel2); font-size:12px; font-weight:800; letter-spacing:.8px; }
+  .dockBtn:active { background:#2a3a4c; }
+  .dockBtn:disabled { opacity:.4; }
+  .dockBtn.gold { border-color:var(--gold); color:var(--gold); }
+  .dockBtn.green { background:var(--good); border-color:var(--good); color:#04120a; }
+  .dockBtn.red { border-color:var(--bad); color:var(--bad); }
+  .dockBtn.link { display:flex; align-items:center; text-decoration:none; color:var(--text); font-family:inherit; cursor:pointer; }
+  .dockBtn.on { border-color:var(--gold); color:var(--gold); background:rgba(255,213,74,.08); }
+
+  /* ---------- preview drawer (floating program monitor) ---------- */
+  #previewDrawer { position:fixed; right:12px; bottom:66px; z-index:40;
+    width:min(336px, calc(100vw - 24px)); padding:8px; display:none;
+    background:linear-gradient(180deg,#131e2b,#0b131c); border:1px solid var(--line);
+    border-radius:12px; box-shadow:0 18px 50px rgba(0,0,0,.6); }
+  #previewDrawer.open { display:block; }
+  .previewFrame { position:relative; width:100%; aspect-ratio:16/9;
+    background:#05080d; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .previewFrame iframe { position:absolute; top:0; left:0; border:0; transform-origin:top left; pointer-events:none; }
+  .previewMeta { display:flex; align-items:center; gap:6px; padding:6px 2px 0; }
+  .previewMeta b { font-size:10px; letter-spacing:1.4px; color:var(--gold); }
+  .previewMeta span { flex:1; min-width:0; font-size:9px; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .previewClose { width:22px; height:22px; padding:0; flex:none; border-radius:6px;
+    border:1px solid var(--line); background:var(--panel2); color:var(--mut); font-size:11px; line-height:1; }
+  .previewClose:active { background:#2a3a4c; }
+
+  /* ---------- modals ---------- */
+  .modal { position:fixed; inset:0; z-index:80; display:none; align-items:center; justify-content:center; padding:18px; background:rgba(3,6,10,.72); backdrop-filter:blur(3px); }
+  .modal.open { display:flex; }
+  .modalBox { width:min(620px,100%); max-height:92dvh; overflow:auto; background:linear-gradient(180deg,#172230,#101823); border:1px solid var(--line); border-radius:16px; box-shadow:0 24px 70px rgba(0,0,0,.7); padding:14px; }
+  .modalBox.small { width:min(380px,100%); }
+  .mHead { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  .mHead span { flex:1; font-size:17px; font-weight:900; letter-spacing:.5px; text-transform:uppercase; }
+  .x { width:36px; height:36px; border-radius:9px; border:1px solid var(--line); background:var(--panel2); font-size:16px; }
+  .mFoot { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; flex-wrap:wrap; }
+  .mFoot button { height:42px; padding:0 18px; border-radius:10px; border:1px solid var(--line); background:var(--panel2); font-size:12px; font-weight:800; letter-spacing:.8px; }
+  .mFoot button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .mFoot button.green { background:var(--good); border-color:var(--good); color:#04120a; }
+  .mFoot button.red { border-color:var(--bad); color:var(--bad); }
+  .note { font-size:12px; color:var(--mut); line-height:1.5; margin:0 0 10px; }
+  #numInput { width:100%; height:52px; border-radius:11px; border:1px solid var(--line); background:#0a121b; color:var(--text); font-size:26px; font-weight:800; text-align:center; outline:none; letter-spacing:2px; }
+  .flyField { margin-bottom:9px; }
+  .flyField label { display:block; font-size:9px; letter-spacing:1.6px; color:var(--mut); font-weight:800; margin-bottom:4px; }
+  .flyField input { width:100%; height:44px; border-radius:10px; border:1px solid var(--line); background:#0a121b; color:var(--text); font-size:15px; font-weight:700; padding:0 11px; outline:none; }
+  .flyField select { width:100%; height:40px; border-radius:10px; border:1px solid var(--line); background:#0a121b; color:var(--text); font-size:13px; font-weight:700; padding:0 10px; outline:none; margin-bottom:6px; }
+  .sidePick { display:flex; gap:8px; }
+  .sidePick button { flex:1; height:42px; border-radius:10px; border:1px solid var(--line); background:var(--panel2); font-size:12px; font-weight:800; letter-spacing:1px; }
+  .sidePick button.on { border-color:var(--gold); color:var(--gold); background:rgba(255,213,74,.1); }
+
+  /* player sheet */
+  .sheetHead { display:flex; align-items:center; gap:12px; margin-bottom:10px; }
+  .sheetNum { font-size:34px; font-weight:900; color:var(--gold); font-variant-numeric:tabular-nums; }
+  .sheetWho { flex:1; min-width:0; }
+  .sheetName { font-size:22px; font-weight:900; letter-spacing:.5px; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sheetMeta { font-size:10px; color:var(--mut); letter-spacing:1.4px; margin-top:2px; }
+  .sheetSeason { font-size:11px; color:var(--mut); margin-bottom:12px; }
+  .sheetStats { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
+  .sBlock { background:#0d151f; border:1px solid var(--line); border-radius:12px; padding:8px 10px; }
+  .sLabel { font-size:9px; letter-spacing:1.6px; color:var(--mut); font-weight:800; }
+  .sVal { font-size:38px; font-weight:900; line-height:1.05; font-variant-numeric:tabular-nums; }
+  .sVal.out { color:var(--bad); font-size:22px; }
+  .sBtns { display:flex; gap:5px; margin-top:4px; flex-wrap:wrap; }
+  .sBtns button { flex:1 1 40px; height:36px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); font-size:13px; font-weight:800; }
+  .sBtns button:active { background:#2a3a4c; }
+  .sBtns button.neg { color:var(--bad); }
+  .sheetActions { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+  .sheetActions button { flex:1 1 100px; height:46px; border-radius:11px; border:1px solid var(--line); background:var(--panel2); font-size:12px; font-weight:800; letter-spacing:.8px; }
+  .sheetActions button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .sheetActions button.gold { border-color:var(--gold); color:var(--gold); }
+
+  /* team picker */
+  .pickList { display:flex; flex-direction:column; gap:6px; }
+  .pickRow { display:flex; align-items:center; gap:10px; width:100%; height:52px; padding:0 12px; border-radius:11px; border:1px solid var(--line); background:var(--panel2); font-size:15px; font-weight:800; text-align:left; }
+  .pickRow:active { background:#2a3a4c; }
+  .pickRow.current { border-color:var(--gold); }
+  .pickRow .swatch { width:12px; height:12px; border-radius:50%; flex:none; }
+  .pickRow .pmark { margin-left:auto; font-size:10px; color:var(--gold); letter-spacing:1px; }
+  .pickRow .psub { font-size:10px; color:var(--mut); font-weight:600; letter-spacing:1px; }
+  .link { color:var(--accent); font-size:12px; text-decoration:none; font-weight:700; }
+
+  /* finalize */
+  .finalActions { display:flex; gap:8px; margin-bottom:8px; }
+  .finalActions button { height:34px; padding:0 14px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); font-size:11px; font-weight:800; letter-spacing:.8px; }
+  .finalGroup { font-size:10px; letter-spacing:1.6px; color:var(--gold); font-weight:800; margin:10px 0 5px; }
+  .finalRow { display:flex; align-items:center; gap:10px; padding:7px 8px; border-bottom:1px solid rgba(40,54,71,.6); font-size:13px; }
+  .finalRow input { width:20px; height:20px; accent-color:var(--good); }
+  .finalRow .fstat { margin-left:auto; color:var(--mut); font-size:11px; font-variant-numeric:tabular-nums; }
+
+  /* substitution */
+  .subCount { font-size:10px; font-weight:900; letter-spacing:1.2px; color:var(--good); }
+  .subCount.warn { color:var(--bad); }
+  .subCols { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .subCol { min-width:0; }
+  .subColHead { font-size:9px; letter-spacing:1.6px; color:var(--mut); font-weight:800; margin-bottom:5px; }
+  .subList { display:flex; flex-direction:column; gap:5px; }
+  .subRow { display:flex; align-items:center; gap:8px; width:100%; min-height:50px; padding:5px 8px; border-radius:9px; border:1px solid var(--line); background:var(--panel2); color:var(--text); text-align:left; font:inherit; }
+  .subRow:active { background:#2a3a4c; }
+  .subRow.on { border-color:rgba(34,197,94,.55); background:rgba(34,197,94,.08); }
+  .subRow.sel { outline:2px solid var(--gold); outline-offset:1px; }
+  .subRow:disabled { opacity:.42; }
+  .subNum { width:42px; flex:none; font-size:16px; font-weight:900; color:var(--gold); font-variant-numeric:tabular-nums; }
+  .subWho { flex:1; min-width:0; }
+  .subName { display:block; font-size:13px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .subMeta { display:block; font-size:9px; color:var(--mut); letter-spacing:.8px; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .subMin { flex:none; font-size:12px; font-weight:900; color:var(--mut); font-variant-numeric:tabular-nums; }
+  .subBadge { flex:none; font-size:8px; font-weight:900; letter-spacing:.8px; border-radius:5px; padding:3px 5px; background:#33465b; color:var(--text); }
+  .subRow.on .subBadge { background:var(--good); color:#04120a; }
+  .subRow:disabled .subBadge { background:var(--bad); color:#fff; }
+  .subEmpty { font-size:11px; color:var(--mut); padding:8px 4px; line-height:1.4; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <button class="teamPick" id="homePick" type="button">
+      <span class="tpLogo" id="homePickLogo"></span>
+      <span class="tpName" id="homePickName">HOME</span>
+      <span class="tpTag">HOME</span>
+      <span class="tpSwap">&#8646;</span>
+    </button>
+    <div class="topMid">
+      <button class="mini" id="periodPrev" type="button">&#8249;</button>
+      <div class="periodBox"><select id="periodSel"></select></div>
+      <button class="mini" id="periodNext" type="button">&#8250;</button>
+      <span id="onair"><span class="dot"></span><span id="onairTags">ON AIR</span></span>
+    </div>
+    <button class="teamPick away" id="awayPick" type="button">
+      <span class="tpLogo" id="awayPickLogo"></span>
+      <span class="tpName" id="awayPickName">SELECT OPPONENT</span>
+      <span class="tpTag">AWAY</span>
+      <span class="tpSwap">&#8646;</span>
+    </button>
+  </header>
+
+  <main id="board">
+    <section class="teamCol" id="homeCol">
+      <div class="teamHead">
+        <div class="teamLogo" id="homeLogo"></div>
+        <div class="teamMeta">
+          <div class="teamName" id="homeName">HOME</div>
+          <div class="teamSub" id="homeSub">HOME TEAM</div>
+        </div>
+        <div class="scoreBox">
+          <div class="scoreVal" id="homeScore" role="button">0</div>
+          <div class="scoreAdj">
+            <button type="button" data-score-side="home" data-score-delta="1">+1</button>
+            <button type="button" data-score-side="home" data-score-delta="2">+2</button>
+            <button type="button" data-score-side="home" data-score-delta="3">+3</button>
+            <button type="button" class="minus" data-score-side="home" data-score-delta="-1" title="Subtract one">&#8722;</button>
+          </div>
+        </div>
+      </div>
+      <div class="teamStats">
+        <div class="pill" id="homeFoulPill">TEAM FOULS <b id="homeFouls">0</b>
+          <button class="adj" type="button" data-team-foul="home" data-delta="1">+</button>
+          <button class="adj" type="button" data-team-foul="home" data-delta="-1">&#8722;</button>
+        </div>
+        <label class="toggleChip" id="homeBonusChip"><input type="checkbox" id="homeBonus">BONUS</label>
+        <div class="pill">TO <b id="homeTO">4</b>
+          <button class="adj" type="button" id="homeTOUse">&#8722;</button>
+          <button class="adj" type="button" id="homeTOPlus">+</button>
+        </div>
+        <div class="toCall">
+          <button class="timeoutBtn" type="button" id="homeTO30" title="Call a 30-second timeout">30s</button>
+          <button class="timeoutBtn full" type="button" id="homeTOFull" title="Call a full timeout">FULL</button>
+          <button class="timeoutBtn run" type="button" id="homeRun" title="Show this team's scoring run">RUN</button>
+        </div>
+        <label class="toggleChip ball" id="homePossChip"><input type="checkbox" id="homePoss">BALL</label>
+      </div>
+      <div class="rosterScroll" id="homeRoster"></div>
+      <button class="subBtn" type="button" id="homeSubBtn">SUBSTITUTION</button>
+    </section>
+
+    <section class="centerCol">
+      <div class="card clockCard">
+        <div class="cardLabel">GAME CLOCK</div>
+        <div class="clockVal" id="gameClock">10:00</div>
+        <div class="clockBtns">
+          <button type="button" id="gameToggle" class="primary">START</button>
+          <button type="button" id="gameSet">SET</button>
+        </div>
+      </div>
+      <div class="card clockCard">
+        <div class="cardLabel">SHOT CLOCK</div>
+        <div class="clockVal" id="shotClock">:24</div>
+        <div class="clockBtns">
+          <button type="button" id="shotToggle" class="primary">START</button>
+          <button type="button" id="shotReset">24</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="cardLabel">SCORE BUG</div>
+        <div class="sbRow">
+          <span class="sbLbl">TEAM TEXT</span>
+          <div class="seg" id="textModeSeg">
+            <button type="button" data-mode="abbr" class="on">ABBR</button>
+            <button type="button" data-mode="name">FULL</button>
+          </div>
+        </div>
+        <div class="sbRow">
+          <span class="sbLbl">SHOT CLOCK</span>
+          <div class="seg" id="shotSeg">
+            <button type="button" data-shot="on" class="on">ON</button>
+            <button type="button" data-shot="off">OFF</button>
+          </div>
+        </div>
+        <div class="sbRow">
+          <span class="sbLbl">TIMEOUT SLOTS</span>
+          <div class="seg">
+            <button type="button" id="slotsMinus">&#8722;</button>
+            <b id="slotsVal">5</b>
+            <button type="button" id="slotsPlus">+</button>
+          </div>
+        </div>
+      </div>
+      <div class="card overlayCard">
+        <div class="cardLabel">GRAPHICS</div>
+        <button type="button" id="viewBug">SCORE BUG</button>
+        <button type="button" id="viewSplash">MATCHUP SPLASH</button>
+        <button type="button" id="psClear">CLEAR PLAYER SPLASH</button>
+        <button type="button" id="flyEdit">EDIT FLYOUT</button>
+        <button type="button" id="ltEdit">LOWER THIRD</button>
+        <!-- Reserved slot: the schedule (upcoming-games list + on-air
+             'next game' graphic). Intentionally inert. -->
+        <button type="button" id="scheduleSoon" class="soon" disabled title="Reserved for upcoming games and an on-air schedule graphic">SCHEDULE <em>SOON</em></button>
+        <div class="hint">Tap a player row to record points, rebounds, assists and fouls, or fire the full-screen splash.</div>
+      </div>
+    </section>
+
+    <section class="teamCol" id="awayCol">
+      <div class="teamHead">
+        <div class="teamLogo" id="awayLogo"></div>
+        <div class="teamMeta">
+          <div class="teamName" id="awayName">AWAY</div>
+          <div class="teamSub" id="awaySub">AWAY TEAM</div>
+        </div>
+        <div class="scoreBox">
+          <div class="scoreVal" id="awayScore" role="button">0</div>
+          <div class="scoreAdj">
+            <button type="button" data-score-side="away" data-score-delta="1">+1</button>
+            <button type="button" data-score-side="away" data-score-delta="2">+2</button>
+            <button type="button" data-score-side="away" data-score-delta="3">+3</button>
+            <button type="button" class="minus" data-score-side="away" data-score-delta="-1" title="Subtract one">&#8722;</button>
+          </div>
+        </div>
+      </div>
+      <div class="teamStats">
+        <div class="pill" id="awayFoulPill">TEAM FOULS <b id="awayFouls">0</b>
+          <button class="adj" type="button" data-team-foul="away" data-delta="1">+</button>
+          <button class="adj" type="button" data-team-foul="away" data-delta="-1">&#8722;</button>
+        </div>
+        <label class="toggleChip" id="awayBonusChip"><input type="checkbox" id="awayBonus">BONUS</label>
+        <div class="pill">TO <b id="awayTO">4</b>
+          <button class="adj" type="button" id="awayTOUse">&#8722;</button>
+          <button class="adj" type="button" id="awayTOPlus">+</button>
+        </div>
+        <div class="toCall">
+          <button class="timeoutBtn" type="button" id="awayTO30" title="Call a 30-second timeout">30s</button>
+          <button class="timeoutBtn full" type="button" id="awayTOFull" title="Call a full timeout">FULL</button>
+          <button class="timeoutBtn run" type="button" id="awayRun" title="Show this team's scoring run">RUN</button>
+        </div>
+        <label class="toggleChip ball" id="awayPossChip"><input type="checkbox" id="awayPoss">BALL</label>
+      </div>
+      <div class="rosterScroll" id="awayRoster"></div>
+      <button class="subBtn" type="button" id="awaySubBtn">SUBSTITUTION</button>
+    </section>
+  </main>
+
+  <div id="previewDrawer" role="dialog" aria-label="Program preview">
+    <div class="previewFrame" id="programPreview"></div>
+    <div class="previewMeta">
+      <b>PROGRAM OUTPUT</b>
+      <span>Live 1920&times;1080</span>
+      <button class="previewClose" id="previewClose" type="button" aria-label="Close preview">&#10005;</button>
+    </div>
+  </div>
+
+  <footer id="dock">
+    <div id="status">Ready.</div>
+    <button class="dockBtn" id="previewBtn" type="button" aria-pressed="false">PREVIEW</button>
+    <button class="dockBtn" id="undoBtn" type="button" disabled>&#8630; UNDO</button>
+    <button class="dockBtn green" id="finalizeBtn" type="button">FINALIZE</button>
+    <button class="dockBtn red" id="newGameBtn" type="button">NEW GAME</button>
+    <a class="dockBtn link" href="library.html?standalone=1" target="_blank" rel="noopener">LIBRARY</a>
+  </footer>
+</div>
+
+<!-- player action sheet -->
+<div class="modal" id="sheetModal">
+  <div class="modalBox">
+    <div class="sheetHead">
+      <div class="sheetNum" id="sheetNum">#0</div>
+      <div class="sheetWho">
+        <div class="sheetName" id="sheetName">PLAYER</div>
+        <div class="sheetMeta" id="sheetMeta">POSITION</div>
+      </div>
+      <button class="x" type="button" id="sheetClose">&#10005;</button>
+    </div>
+    <div class="sheetSeason" id="sheetSeason"></div>
+    <div class="sheetStats">
+      <div class="sBlock">
+        <div class="sLabel">POINTS <span id="sheetPtsHint"></span></div>
+        <div class="sVal" id="sheetPoints">0</div>
+        <div class="sBtns">
+          <button type="button" data-pts="1">+1</button>
+          <button type="button" data-pts="2">+2</button>
+          <button type="button" data-pts="3">+3</button>
+          <button type="button" data-pts="-1" class="neg">&#8722;1</button>
+        </div>
+      </div>
+      <div class="sBlock">
+        <div class="sLabel">REBOUNDS</div>
+        <div class="sVal" id="sheetRebounds">0</div>
+        <div class="sBtns">
+          <button type="button" data-rstat="rebounds" data-delta="1">+</button>
+          <button type="button" data-rstat="rebounds" data-delta="-1" class="neg">&#8722;</button>
+        </div>
+      </div>
+      <div class="sBlock">
+        <div class="sLabel">ASSISTS</div>
+        <div class="sVal" id="sheetAssists">0</div>
+        <div class="sBtns">
+          <button type="button" data-rstat="assists" data-delta="1">+</button>
+          <button type="button" data-rstat="assists" data-delta="-1" class="neg">&#8722;</button>
+        </div>
+      </div>
+      <div class="sBlock">
+        <div class="sLabel">PERSONAL FOULS <span id="sheetFoulHint">max 5</span></div>
+        <div class="sVal" id="sheetFouls">0</div>
+        <div class="sBtns">
+          <button type="button" data-rstat="fouls" data-delta="1">+</button>
+          <button type="button" data-rstat="fouls" data-delta="-1" class="neg">&#8722;</button>
+        </div>
+      </div>
+    </div>
+    <div class="sheetActions">
+      <button type="button" id="sheetSplash" class="primary">FULL SPLASH</button>
+      <button type="button" id="sheetLower" class="gold">LOWER THIRD</button>
+      <button type="button" id="sheetDone">DONE</button>
+    </div>
+  </div>
+</div>
+
+<!-- team picker -->
+<div class="modal" id="pickModal">
+  <div class="modalBox">
+    <div class="mHead"><span id="pickTitle">Choose team</span><button class="x" type="button" id="pickClose">&#10005;</button></div>
+    <div class="pickList" id="pickList"></div>
+    <div class="mFoot"><a class="dockBtn link" href="library.html?standalone=1#teams" target="_blank" rel="noopener" style="width:auto;margin:auto">Manage teams in Library &#8594;</a></div>
+  </div>
+</div>
+
+<!-- finalize -->
+<div class="modal" id="finalModal">
+  <div class="modalBox">
+    <div class="mHead"><span>Finalize game</span><button class="x" type="button" id="finalClose">&#10005;</button></div>
+    <p class="note">Checked players get +1 game and their game stats are added to season totals. Game stats are then zeroed. Season stats are only ever updated here or by CSV import in the Library.</p>
+    <div class="finalActions">
+      <button type="button" id="finalAll">SELECT ALL</button>
+      <button type="button" id="finalNone">SELECT NONE</button>
+    </div>
+    <div id="finalList"></div>
+    <div class="mFoot">
+      <button type="button" id="finalCancel">CANCEL</button>
+      <button type="button" id="finalGo" class="green">FINALIZE GAME</button>
+    </div>
+  </div>
+</div>
+
+<!-- substitution -->
+<div class="modal" id="subModal">
+  <div class="modalBox">
+    <div class="mHead">
+      <span id="subTitle">Substitution</span>
+      <span class="subCount" id="subCount">0/5 ON COURT</span>
+      <button class="x" type="button" id="subClose">&#10005;</button>
+    </div>
+    <p class="note" id="subNote">Tap the player coming off, then the player coming on. The roster is sorted by jersey number.</p>
+    <div class="subCols">
+      <div class="subCol">
+        <div class="subColHead">ON COURT</div>
+        <div class="subList" id="subOn"></div>
+      </div>
+      <div class="subCol">
+        <div class="subColHead">BENCH</div>
+        <div class="subList" id="subBench"></div>
+      </div>
+    </div>
+    <div class="mFoot">
+      <button type="button" id="subAuto">AUTO-FILL</button>
+      <button type="button" id="subSave" class="green">SAVE STARTERS</button>
+      <button type="button" id="subDone" class="primary">DONE</button>
+    </div>
+  </div>
+</div>
+
+<!-- numeric entry -->
+<div class="modal" id="numModal">
+  <div class="modalBox small">
+    <div class="mHead"><span id="numTitle">Set value</span><button class="x" type="button" id="numClose">&#10005;</button></div>
+    <input id="numInput" type="text" inputmode="numeric" autocomplete="off">
+    <div class="mFoot">
+      <button type="button" id="numCancel">CANCEL</button>
+      <button type="button" id="numSave" class="primary">SAVE</button>
+    </div>
+  </div>
+</div>
+
+<!-- flyout editor -->
+<div class="modal" id="flyModal">
+  <div class="modalBox">
+    <div class="mHead"><span>Flyout</span><button class="x" type="button" id="flyClose">&#10005;</button></div>
+    <p class="note">Fires above the scorebug (card / one line) or over the clock (centre). Manual flyouts always take priority; fouls and timeouts replace each other by priority. Presets are saved on this dashboard.</p>
+    <div class="flyField">
+      <label for="flyPreset">PRESET</label>
+      <select id="flyPreset"></select>
+    </div>
+    <div class="flyField">
+      <label>LAYOUT</label>
+      <div class="sidePick" id="flyModePick">
+        <button type="button" data-flymode="card">CARD</button>
+        <button type="button" data-flymode="oneLine">ONE LINE</button>
+        <button type="button" data-flymode="center">CENTRE</button>
+      </div>
+    </div>
+    <div class="flyField"><label for="flyKicker">KICKER</label><input id="flyKicker" type="text" maxlength="40" autocomplete="off"></div>
+    <div class="flyField"><label for="flyTitle">TITLE</label><input id="flyTitle" type="text" maxlength="80" autocomplete="off"></div>
+    <div class="flyField"><label for="flySub">SUBTITLE</label><input id="flySub" type="text" maxlength="120" autocomplete="off"></div>
+    <div class="flyField">
+      <label>ACCENT</label>
+      <div class="sidePick" id="flySidePick">
+        <button type="button" data-flyside="home">HOME</button>
+        <button type="button" data-flyside="away">AWAY</button>
+        <button type="button" data-flyside="center">NEUTRAL</button>
+      </div>
+    </div>
+    <div class="flyField"><label for="flyHold">HOLD (SECONDS)</label><input id="flyHold" type="number" min="1" max="10" step="1" value="4"></div>
+    <div class="flyField">
+      <label>PRESETS</label>
+      <div class="sidePick">
+        <button type="button" id="flySavePreset">SAVE CURRENT</button>
+        <button type="button" id="flyDeletePreset">DELETE SELECTED</button>
+      </div>
+    </div>
+    <div class="mFoot">
+      <button type="button" id="flyHide">HIDE</button>
+      <button type="button" id="flyShow" class="green">SHOW</button>
+    </div>
+  </div>
+</div>
+
+<!-- lower third editor -->
+<div class="modal" id="ltModal">
+  <div class="modalBox">
+    <div class="mHead"><span>Lower third</span><button class="x" type="button" id="ltClose">&#10005;</button></div>
+    <p class="note">Flies above the scorebug for the chosen hold time, then hides itself. Opened from a player sheet it fills the name, position and stats. The Library has a free-text version of the same lower third.</p>
+    <div class="flyField"><label for="ltName">NAME</label><input id="ltName" type="text" maxlength="40" autocomplete="off"></div>
+    <div class="flyField"><label for="ltRole">POSITION / ROLE</label><input id="ltRole" type="text" maxlength="40" autocomplete="off" placeholder="Defaults to the team name"></div>
+    <div class="flyField">
+      <label for="ltPreset">STAT LINE</label>
+      <select id="ltPreset"></select>
+      <input id="ltStat" type="text" maxlength="120" autocomplete="off" placeholder="Type any stat line">
+    </div>
+    <div class="flyField"><label for="ltHold">HOLD (SECONDS)</label><input id="ltHold" type="number" min="1" max="60" step="1" value="9"></div>
+    <div class="flyField">
+      <label>TEAM COLOUR</label>
+      <div class="sidePick">
+        <button type="button" id="ltHome">HOME</button>
+        <button type="button" id="ltAway">AWAY</button>
+      </div>
+    </div>
+    <div class="mFoot">
+      <button type="button" id="ltHide">HIDE</button>
+      <button type="button" id="ltShow" class="green">SHOW</button>
+    </div>
+  </div>
+</div>
+
+<script src="shared.js"></script>
+<script>
+(function () {
+  'use strict';
+  const $ = BB.$;
+  const scoreRep = nodecg.Replicant('scoreboard');
+  const bbRep = nodecg.Replicant('bb');
+  const rosterRep = BB.bbSection(bbRep, 'roster');
+  const psRep = BB.bbSection(bbRep, 'playerSplash');
+  const cfgRep = BB.bbSection(bbRep, 'splashConfig');
+  const logRep = BB.bbSection(bbRep, 'gameLog');
+  const ltRep = BB.bbSection(bbRep, 'lowerThird');
+
+  let board = null;
+  let roster = null;
+  let cfg = null;
+  const undoStack = [];
+  const lastLogo = { home: null, away: null };
+  const lastPickLogo = { home: null, away: null };
+  const sheet = { side: '', playerId: '' };
+  const sub = { side: '', outId: '', inId: '' };
+  let lastLineupKey = '';
+  let lastPeriod = null;
+  let numSave = null;
+  let statusTimer = null;
+  let ltSide = 'home';
+  let ltPlayer = null;
+  let ltPresetId = 'pra';
+
+  // Flyout system: one slot, highest priority wins. Manual (operator) always
+  // beats automatic events; a lower-priority event is dropped while one is up.
+  const FLYOUT_PRIORITY = { foul: 1, foulOut: 2, timeout: 3, manual: 4 };
+  let flyoutPriorityNow = 0;
+  let flyoutSerial = 0;
+  const flyEdit = { mode: 'card', side: 'center' };
+  const run = { side: null, points: 0 };
+  const FLY_PRESET_KEY = 'bb.flyoutPresets.v1';
+  const FLY_PRESETS = [
+    { id: 'tech', label: 'TECHNICAL FOUL', mode: 'card', side: 'center', kicker: 'TECHNICAL', title: 'FOUL', sub: '', hold: 4 },
+    { id: 'review', label: 'OFFICIAL REVIEW', mode: 'card', side: 'center', kicker: 'OFFICIAL', title: 'REVIEW', sub: '', hold: 4 },
+    { id: 'lineups', label: 'STARTING LINEUPS', mode: 'center', side: 'center', kicker: '', title: 'STARTING LINEUPS', sub: '', hold: 4 },
+    { id: 'play', label: 'PLAY BALL', mode: 'center', side: 'center', kicker: '', title: 'PLAY BALL', sub: '', hold: 3 },
+    { id: 'final', label: 'FINAL', mode: 'center', side: 'center', kicker: '', title: 'FINAL', sub: '', hold: 5 }
+  ];
+
+  // ---------- utilities ----------------------------------------------------
+  function clamp(n, lo, hi) { n = Math.round(Number(n) || 0); return Math.min(hi, Math.max(lo, n)); }
+
+  function status(msg, kind) {
+    const el = $('status');
+    el.textContent = msg;
+    el.className = kind || '';
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(function () { el.textContent = 'Ready.'; el.className = ''; }, 5000);
+  }
+
+  function pushUndo() {
+    const s = scoreRep.value;
+    if (!s || !bbRep.value) return;
+    undoStack.push(JSON.stringify({ s: BB.clone(s), b: BB.clone(bbRep.value) }));
+    if (undoStack.length > 40) undoStack.shift();
+    paintUndo();
+  }
+  function paintUndo() {
+    $('undoBtn').disabled = undoStack.length === 0;
+  }
+  function undo() {
+    const raw = undoStack.pop();
+    if (!raw) return;
+    const snap = JSON.parse(raw);
+    if (snap.b) {
+      // Never resurrect an overlay that was on air when the snapshot was taken.
+      const b = Object.assign({}, snap.b);
+      if (b.playerSplash) b.playerSplash = Object.assign({}, b.playerSplash, { visible: false });
+      if (b.flyout) b.flyout = Object.assign({}, b.flyout, { visible: false, autoHideAfter: 0 });
+      if (b.lowerThird) b.lowerThird = Object.assign({}, b.lowerThird, { visible: false });
+      bbRep.value = b;
+    }
+    if (snap.s) scoreRep.value = snap.s;
+    paintUndo();
+    status('Undone.', 'good');
+  }
+
+  function commitBoard(mut) {
+    if (!scoreRep.value) return;
+    pushUndo();
+    const next = BB.clone(scoreRep.value);
+    mut(next);
+    scoreRep.value = next;
+  }
+
+  function teamOf(side) { return BB.sideTeam(roster, side); }
+
+  // ---------- flyout system -------------------------------------------------
+  function teamAccent(side) {
+    if (board && board[side] && board[side].color) return board[side].color;
+    const team = teamOf(side);
+    return (team && team.color) || '#ffd54a';
+  }
+
+  function resetRun() { run.side = null; run.points = 0; }
+
+  // One slot. Equal priority replaces; lower priority is dropped. Manual
+  // (operator-pressed) flyouts always win.
+  function fireFlyout(opts) {
+    if (!bbRep.value) return false;
+    const kind = opts.kind || 'manual';
+    const priority = FLYOUT_PRIORITY[kind] || 0;
+    const cur = bbRep.value.flyout;
+    if (cur && cur.visible && priority < flyoutPriorityNow) return false;
+    flyoutPriorityNow = priority;
+    const side = opts.side === 'home' || opts.side === 'away' ? opts.side : 'center';
+    bbRep.value = Object.assign({}, bbRep.value, { flyout: {
+      visible: true,
+      mode: opts.mode === 'oneLine' || opts.mode === 'center' ? opts.mode : 'card',
+      kicker: opts.kicker || '',
+      title: opts.title || '',
+      sub: opts.sub || '',
+      side: side,
+      accent: opts.accent || teamAccent(side),
+      autoHideAfter: opts.autoHideAfter == null ? 4000 : Math.max(0, opts.autoHideAfter | 0),
+      token: 'f' + (++flyoutSerial).toString(36) + '-' + Date.now().toString(36)
+    } });
+    return true;
+  }
+
+  function fireRun(side) {
+    if (!board) return;
+    const pts = run.side === side ? run.points : 0;
+    const label = pts >= 2 ? pts + '-0 RUN' : 'SCORING RUN';
+    const name = (board[side] && board[side].name) || (side === 'home' ? 'HOME' : 'AWAY');
+    const shown = fireFlyout({
+      kind: 'manual', mode: 'oneLine', title: label, side: side,
+      accent: teamAccent(side), autoHideAfter: 4000
+    });
+    status(shown ? name + ' — ' + label + '.' : 'A manual flyout is already on air.', shown ? 'good' : 'bad');
+  }
+
+  // Presets live in localStorage so the replicant/schema stays lean.
+  function loadSavedPresets() {
+    try {
+      const raw = localStorage.getItem(FLY_PRESET_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr.filter(function (p) { return p && p.id && p.label; }) : [];
+    } catch (e) { return []; }
+  }
+  function allFlyPresets() { return FLY_PRESETS.concat(loadSavedPresets()); }
+  function fillFlyPresets(selectedId) {
+    const sel = $('flyPreset');
+    sel.innerHTML = '';
+    const blank = document.createElement('option');
+    blank.value = '';
+    blank.textContent = '— choose a preset —';
+    sel.appendChild(blank);
+    allFlyPresets().forEach(function (p) {
+      const o = document.createElement('option');
+      o.value = p.id;
+      o.textContent = p.label;
+      sel.appendChild(o);
+    });
+    sel.value = selectedId || '';
+  }
+  function paintFlyMode() {
+    Array.prototype.forEach.call($('flyModePick').querySelectorAll('[data-flymode]'), function (b) {
+      b.classList.toggle('on', b.dataset.flymode === flyEdit.mode);
+    });
+  }
+  function paintFlySide() {
+    Array.prototype.forEach.call($('flySidePick').querySelectorAll('[data-flyside]'), function (b) {
+      b.classList.toggle('on', b.dataset.flyside === flyEdit.side);
+    });
+  }
+  function applyFlyPreset(p) {
+    if (!p) return;
+    flyEdit.mode = p.mode === 'oneLine' || p.mode === 'center' ? p.mode : 'card';
+    flyEdit.side = p.side === 'home' || p.side === 'away' ? p.side : 'center';
+    $('flyKicker').value = p.kicker || '';
+    $('flyTitle').value = p.title || '';
+    $('flySub').value = p.sub || '';
+    $('flyHold').value = clamp(p.hold || 4, 1, 10);
+    paintFlyMode();
+    paintFlySide();
+  }
+
+  function hideOverlays() {
+    if (psRep.value) psRep.value = Object.assign({}, psRep.value, { visible: false });
+    if (bbRep.value) {
+      const b = bbRep.value;
+      const next = {};
+      if (b.flyout && b.flyout.visible) next.flyout = Object.assign({}, b.flyout, { visible: false, autoHideAfter: 0 });
+      if (b.lowerThird && b.lowerThird.visible) next.lowerThird = Object.assign({}, b.lowerThird, { visible: false });
+      if (Object.keys(next).length) bbRep.value = Object.assign({}, b, next);
+    }
+    if (scoreRep.value && scoreRep.value.view !== 'bar') {
+      scoreRep.value = Object.assign({}, scoreRep.value, { view: 'bar' });
+    }
+  }
+
+  // ---------- identity sync ------------------------------------------------
+  // Teams are the source of truth for name/abbr/colour/logo. Push edits made
+  // in the Library straight through to the scoreboard replicant. Scores,
+  // fouls and clocks are never touched here.
+  function syncIdentities() {
+    if (!scoreRep.value || !roster) return;
+    const next = BB.clone(scoreRep.value);
+    let changed = false;
+    ['home', 'away'].forEach(function (side) {
+      const team = teamOf(side);
+      if (!team) return;
+      const id = BB.identity(team);
+      const cur = next[side];
+      if (cur.name !== id.name || cur.abbr !== id.abbr || cur.color !== id.color || cur.logo !== id.logo) {
+        cur.name = id.name; cur.abbr = id.abbr; cur.color = id.color; cur.logo = id.logo;
+        changed = true;
+      }
+    });
+    if (changed) scoreRep.value = next;
+  }
+
+  // ---------- render: picks / top bar -------------------------------------
+  function renderPicks() {
+    if (!roster) return;
+    const home = BB.activeHomeTeam(roster);
+    const away = BB.activeAwayTeam(roster);
+    $('homePickName').textContent = (home && home.name) || (board && board.home.name) || 'HOME';
+    $('awayPickName').textContent = (away && away.name) || 'SELECT OPPONENT';
+    $('awayPick').classList.toggle('empty', !away);
+    $('homePick').style.setProperty('--team', (home && home.color) || (board && board.home.color) || '#3b82f6');
+    $('awayPick').style.setProperty('--team', (away && away.color) || (board && board.away.color) || '#c62828');
+    if (lastPickLogo.home !== ((home && home.logo) || '')) {
+      lastPickLogo.home = (home && home.logo) || '';
+      BB.setMedia($('homePickLogo'), lastPickLogo.home);
+    }
+    if (lastPickLogo.away !== ((away && away.logo) || '')) {
+      lastPickLogo.away = (away && away.logo) || '';
+      BB.setMedia($('awayPickLogo'), lastPickLogo.away);
+    }
+  }
+
+  // ---------- render: team columns ----------------------------------------
+  function renderTeamSide(side) {
+    if (!board) return;
+    const S = board[side];
+    const isHome = side === 'home';
+    const team = teamOf(side);
+    const color = S.color || (isHome ? '#1e7fc1' : '#c62828');
+
+    $((isHome ? 'homeCol' : 'awayCol')).style.setProperty('--team', color);
+    $((isHome ? 'homeName' : 'awayName')).textContent = S.name || (isHome ? 'HOME' : 'AWAY');
+    $((isHome ? 'homeSub' : 'awaySub')).textContent = (S.abbr || '') + (team ? ' · ' + (team.gender ? team.gender.toUpperCase() : (team.home ? 'HOME' : 'AWAY')) : '');
+    if (lastLogo[side] !== ((team && team.logo) || S.logo || '')) {
+      lastLogo[side] = (team && team.logo) || S.logo || '';
+      BB.setMedia($((isHome ? 'homeLogo' : 'awayLogo')), lastLogo[side]);
+    }
+
+    $((isHome ? 'homeScore' : 'awayScore')).textContent = S.score | 0;
+    $((isHome ? 'homeFouls' : 'awayFouls')).textContent = S.fouls | 0;
+    $((isHome ? 'homeFoulPill' : 'awayFoulPill')).classList.toggle('warn', (S.fouls | 0) >= 5);
+    $((isHome ? 'homeTO' : 'awayTO')).textContent = S.timeouts | 0;
+    $((isHome ? 'homeBonus' : 'awayBonus')).checked = !!S.bonus;
+    $((isHome ? 'homeBonusChip' : 'awayBonusChip')).classList.toggle('on', !!S.bonus);
+    $((isHome ? 'homePoss' : 'awayPoss')).checked = board.possession === side;
+    $((isHome ? 'homePossChip' : 'awayPossChip')).classList.toggle('on', board.possession === side);
+  }
+
+  function renderCenter() {
+    if (!board) return;
+    const gc = board.gameClock || { seconds: 0, running: false };
+    const sc = board.shotClock || { seconds: 0, running: false };
+    $('gameClock').textContent = BB.fmt(gc.seconds);
+    $('gameClock').classList.toggle('running', !!gc.running);
+    const gb = $('gameToggle');
+    gb.textContent = gc.running ? 'STOP' : 'START';
+    gb.className = gc.running ? 'stop' : 'primary';
+    $('shotClock').textContent = ':' + String(Math.max(0, sc.seconds | 0)).padStart(2, '0');
+    $('shotClock').classList.toggle('running', !!sc.running);
+    const sb = $('shotToggle');
+    sb.textContent = sc.running ? 'STOP' : 'START';
+    sb.className = sc.running ? 'stop' : 'primary';
+    $('periodSel').value = board.period;
+    $('slotsVal').textContent = (board.timeoutSlots | 0) || 5;
+    Array.prototype.forEach.call(document.querySelectorAll('#textModeSeg button'), function (b) {
+      b.classList.toggle('on', b.dataset.mode === (board.textMode === 'name' ? 'name' : 'abbr'));
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#shotSeg button'), function (b) {
+      b.classList.toggle('on', (b.dataset.shot === 'on') === (board.showShotClock !== false));
+    });
+    $('finalizeBtn').textContent = (roster && roster.finalized) ? 'FINALIZED' : 'FINALIZE';
+    $('finalizeBtn').disabled = !!(roster && roster.finalized);
+  }
+
+  function renderLive() {
+    const tags = [];
+    if (board && board.view === 'splash') tags.push('MATCHUP');
+    if (psRep.value && psRep.value.visible) tags.push('PLAYER SPLASH');
+    if (bbRep.value && bbRep.value.flyout && bbRep.value.flyout.visible) tags.push('FLYOUT');
+    if (bbRep.value && bbRep.value.lowerThird && bbRep.value.lowerThird.visible) tags.push('LOWER THIRD');
+    $('onairTags').textContent = tags.length ? tags.join(' · ') : 'ON AIR';
+    $('onair').classList.toggle('live', tags.length > 0);
+  }
+
+  function renderBoard() {
+    if (!board) return;
+    renderTeamSide('home');
+    renderTeamSide('away');
+    renderCenter();
+    renderLive();
+  }
+
+  // ---------- render: rosters ---------------------------------------------
+  function statCell(label, stat, value, atMax) {
+    return '<div class="pstat">' +
+      '<div class="pstatTop"><span class="pstatLbl">' + label + '</span>' +
+        '<b class="pstatVal">' + value + '</b></div>' +
+      '<span class="pbtns">' +
+        '<button type="button" class="pbtn neg" data-rstat="' + stat + '" data-delta="-1"' +
+          (value ? '' : ' disabled') + '>&#8722;</button>' +
+        '<button type="button" class="pbtn" data-rstat="' + stat + '" data-delta="1"' +
+          (atMax ? ' disabled' : '') + '>+</button>' +
+      '</span>' +
+    '</div>';
+  }
+
+  function rosterRow(side, p) {
+    const row = document.createElement('div');
+    const pts = p.points | 0, reb = p.rebounds | 0, ast = p.assists | 0, pf = p.fouls | 0;
+    const pfOut = pf >= 5;
+    const mins = BB.playSeconds(board, side, p.id);
+    row.className = 'prow' + (pfOut ? ' out' : '');
+    row.dataset.playerId = p.id;
+    row.innerHTML =
+      '<button type="button" class="prowMain">' +
+        '<span class="pnum">' + BB.esc(p.number ? '#' + p.number : '#') + '</span>' +
+        '<span class="pwho"><span class="pname">' + BB.esc(p.name || 'Unnamed') +
+          (p.position ? '<span class="ppos">' + BB.esc(p.position) + '</span>' : '') + '</span></span>' +
+        '<span class="pmin" data-min-side="' + side + '" data-min-player="' + BB.esc(p.id) + '">' +
+          BB.fmt(mins) + '</span>' +
+        (pfOut ? '<span class="pout">OUT</span>' : '') +
+      '</button>' +
+      '<div class="pstats">' +
+        '<div class="pstat points">' +
+          '<div class="pstatTop"><span class="pstatLbl">PTS</span>' +
+            '<b class="pstatVal">' + pts + '</b></div>' +
+          '<span class="pbtns">' +
+            '<button type="button" class="pbtn neg" data-pts="-1"' + (pts ? '' : ' disabled') + '>&#8722;1</button>' +
+            '<button type="button" class="pbtn" data-pts="1">+1</button>' +
+            '<button type="button" class="pbtn" data-pts="2">+2</button>' +
+            '<button type="button" class="pbtn" data-pts="3">+3</button>' +
+          '</span>' +
+        '</div>' +
+        statCell('REB', 'rebounds', reb) +
+        statCell('AST', 'assists', ast) +
+        statCell('PF', 'fouls', pf, pfOut) +
+      '</div>';
+    row.querySelector('.prowMain').addEventListener('click', function () { openSheet(side, p.id); });
+    row.querySelectorAll('[data-pts]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        addPoints(side, p.id, parseInt(b.dataset.pts, 10) || 0);
+      });
+    });
+    row.querySelectorAll('[data-rstat]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        addPlayerStat(side, p.id, b.dataset.rstat, parseInt(b.dataset.delta, 10) || 0);
+      });
+    });
+    return row;
+  }
+
+  function slotRow(side) {
+    const row = document.createElement('div');
+    row.className = 'prow slot';
+    row.innerHTML =
+      '<button type="button" class="prowMain">' +
+        '<span class="pnum">&#8212;</span>' +
+        '<span class="pwho"><span class="pname">OPEN SLOT</span></span>' +
+        '<span class="pmin">TAP TO FILL</span>' +
+      '</button>';
+    row.querySelector('.prowMain').addEventListener('click', function () { openSub(side); });
+    return row;
+  }
+
+  function renderRosterSide(side) {
+    const box = $(side === 'home' ? 'homeRoster' : 'awayRoster');
+    if (!box) return;
+    const btn = $(side === 'home' ? 'homeSubBtn' : 'awaySubBtn');
+    const scroll = box.scrollTop;
+    box.innerHTML = '';
+    const team = teamOf(side);
+    if (!team) {
+      const empty = document.createElement('div');
+      empty.className = 'emptyRoster';
+      empty.textContent = side === 'home' ? 'Pick a home team above.' : 'Pick an opponent above to load its roster.';
+      box.appendChild(empty);
+      if (btn) btn.disabled = true;
+      box.scrollTop = scroll;
+      return;
+    }
+    if (btn) btn.disabled = false;
+    if (!team.players || !team.players.length) {
+      const empty = document.createElement('div');
+      empty.className = 'emptyRoster';
+      empty.textContent = 'No players yet. Add them in Library → Rosters.';
+      box.appendChild(empty);
+      box.scrollTop = scroll;
+      return;
+    }
+    const onIds = BB.lineupIds(board, side);
+    const onSet = {};
+    onIds.forEach(function (id) { onSet[id] = true; });
+    const onCourt = BB.sortedPlayers(team).filter(function (p) { return onSet[p.id]; }).slice(0, 5);
+    const frag = document.createDocumentFragment();
+    onCourt.forEach(function (p) { frag.appendChild(rosterRow(side, p)); });
+    for (let i = onCourt.length; i < 5; i++) frag.appendChild(slotRow(side));
+    box.appendChild(frag);
+    box.scrollTop = scroll;
+  }
+
+  function renderRosters() {
+    renderRosterSide('home');
+    renderRosterSide('away');
+    renderSheet();
+    renderPicks();
+    renderMinutes();
+  }
+
+  // Playing time lives in the hot scoreboard replicant, which changes every
+  // clock tick. Update just the minute labels so stat buttons stay tappable.
+  function renderMinutes() {
+    if (!board) return;
+    document.querySelectorAll('[data-min-side]').forEach(function (el) {
+      el.textContent = BB.fmt(BB.playSeconds(board, el.dataset.minSide, el.dataset.minPlayer));
+    });
+  }
+
+  // ---------- substitution -------------------------------------------------
+  function openSub(side) {
+    const team = teamOf(side);
+    if (!team) { status('Pick a team first.', 'bad'); return; }
+    sub.side = side;
+    sub.outId = '';
+    sub.inId = '';
+    renderSubModal();
+    $('subModal').classList.add('open');
+  }
+
+  function closeSub() {
+    $('subModal').classList.remove('open');
+    sub.side = '';
+    sub.outId = '';
+    sub.inId = '';
+  }
+
+  function subRow(side, p, isOn) {
+    const btn = document.createElement('button');
+    const fouled = (p.fouls | 0) >= 5;
+    const selected = isOn ? sub.outId === p.id : sub.inId === p.id;
+    btn.type = 'button';
+    btn.className = 'subRow' + (isOn ? ' on' : '') + (selected ? ' sel' : '');
+    if (!isOn && fouled) btn.disabled = true;
+    const mins = BB.playSeconds(board, side, p.id);
+    btn.innerHTML =
+      '<span class="subNum">' + BB.esc(p.number ? '#' + p.number : '#') + '</span>' +
+      '<span class="subWho"><span class="subName">' + BB.esc(p.name || 'Unnamed') + '</span>' +
+        '<span class="subMeta">' + BB.esc(p.position || '—') + ' · ' + (p.points | 0) + ' PTS · ' +
+          (p.fouls | 0) + ' PF</span></span>' +
+      '<span class="subMin" data-sub-min="' + BB.esc(p.id) + '">' + BB.fmt(mins) + '</span>' +
+      '<span class="subBadge">' + (fouled ? 'OUT' : (isOn ? 'ON' : 'BENCH')) + '</span>';
+    btn.addEventListener('click', function () {
+      if (isOn) {
+        if (sub.inId) { swapPlayers(side, p.id, sub.inId); return; }
+        sub.outId = sub.outId === p.id ? '' : p.id;
+      } else {
+        if (sub.outId) { swapPlayers(side, sub.outId, p.id); return; }
+        sub.inId = sub.inId === p.id ? '' : p.id;
+      }
+      renderSubModal();
+    });
+    return btn;
+  }
+
+  function renderSubModal() {
+    if (!sub.side || !roster) return;
+    const side = sub.side;
+    const team = teamOf(side);
+    if (!team) { closeSub(); return; }
+    const onSet = {};
+    BB.lineupIds(board, side).forEach(function (id) { onSet[id] = true; });
+    const onBox = $('subOn');
+    const benchBox = $('subBench');
+    onBox.innerHTML = '';
+    benchBox.innerHTML = '';
+    let onCount = 0;
+    let benchCount = 0;
+    BB.sortedPlayers(team).forEach(function (p) {
+      const isOn = !!onSet[p.id];
+      if (isOn) onCount++; else benchCount++;
+      (isOn ? onBox : benchBox).appendChild(subRow(side, p, isOn));
+    });
+    if (!onCount) onBox.innerHTML = '<div class="subEmpty">Nobody on court. Use AUTO-FILL or tap a bench player.</div>';
+    if (!benchCount) benchBox.innerHTML = '<div class="subEmpty">No bench players.</div>';
+    $('subTitle').textContent = 'Substitution — ' + team.name;
+    $('subCount').textContent = onCount + '/5 ON COURT';
+    $('subCount').classList.toggle('warn', onCount !== 5);
+    $('subNote').textContent = sub.outId
+      ? 'Now tap the bench player coming on.'
+      : (sub.inId ? 'Now tap the player coming off.' : 'Tap the player coming off, then the player coming on. The roster is sorted by jersey number.');
+  }
+
+  function paintSubMinutes() {
+    if (!sub.side || !board) return;
+    document.querySelectorAll('[data-sub-min]').forEach(function (el) {
+      el.textContent = BB.fmt(BB.playSeconds(board, sub.side, el.dataset.subMin));
+    });
+  }
+
+  function setLineup(side, ids) {
+    if (!board) return;
+    const ns = BB.clone(scoreRep.value);
+    ns.lineup = Object.assign({ home: [], away: [] }, ns.lineup || {}, { [side]: ids.slice(0, 5) });
+    scoreRep.value = ns;
+    board = scoreRep.value;
+  }
+
+  function swapPlayers(side, outId, inId) {
+    if (!roster || !board) return;
+    const team = teamOf(side);
+    if (!team) return;
+    const outP = BB.player(team, outId);
+    const inP = BB.player(team, inId);
+    if (!outP || !inP) return;
+    if ((inP.fouls | 0) >= 5) { status(inP.name + ' has fouled out and cannot return.', 'bad'); return; }
+    const ids = BB.lineupIds(board, side);
+    const idx = ids.indexOf(outId);
+    if (idx < 0) return;
+    pushUndo();
+    ids[idx] = inId;
+    setLineup(side, ids);
+    sub.outId = '';
+    sub.inId = '';
+    renderRosters();
+    renderSubModal();
+    status('Sub: ' + (inP.name || '#') + ' on, ' + (outP.name || '#') + ' off.', 'good');
+  }
+
+  function autoFill(side) {
+    if (!roster || !board) return;
+    const team = teamOf(side);
+    if (!team) return;
+    pushUndo();
+    setLineup(side, BB.autoLineup(team));
+    sub.outId = '';
+    sub.inId = '';
+    renderRosters();
+    renderSubModal();
+    status('Lineup auto-filled.', 'good');
+  }
+
+  function saveStarters(side) {
+    if (!roster || !board) return;
+    const ids = BB.lineupIds(board, side);
+    if (ids.length !== 5) { status('Put five players on court first.', 'bad'); return; }
+    const teamId = side === 'home' ? roster.activeHome : roster.activeAway;
+    if (!teamId || !roster.teams[teamId]) return;
+    pushUndo();
+    const nr = BB.clone(roster);
+    nr.teams[teamId].startingFive = ids.slice(0, 5);
+    rosterRep.value = nr;
+    status('Starting five saved.', 'good');
+  }
+
+  // ---------- player sheet -------------------------------------------------
+  function openSheet(side, playerId) {
+    sheet.side = side;
+    sheet.playerId = playerId;
+    renderSheet();
+    $('sheetModal').classList.add('open');
+  }
+  function closeSheet() {
+    $('sheetModal').classList.remove('open');
+    sheet.side = '';
+    sheet.playerId = '';
+  }
+  function sheetPlayer() {
+    const team = teamOf(sheet.side);
+    return team ? BB.player(team, sheet.playerId) : null;
+  }
+  function renderSheet() {
+    if (!sheet.playerId) return;
+    const team = teamOf(sheet.side);
+    const p = sheetPlayer();
+    if (!team || !p) { closeSheet(); return; }
+    $('sheetNum').textContent = p.number ? '#' + p.number : '#';
+    $('sheetName').textContent = p.name || 'Unnamed';
+    $('sheetMeta').textContent = (p.position || '—') + ' · ' + (sheet.side === 'home' ? 'HOME' : 'AWAY') + ' · ' + team.name;
+    const s = p.season || BB.blankSeason();
+    const games = s.games | 0;
+    const ppg = games ? (s.points / games).toFixed(1) : '0.0';
+    const rpg = games ? (s.rebounds / games).toFixed(1) : '0.0';
+    const apg = games ? (s.assists / games).toFixed(1) : '0.0';
+    $('sheetSeason').textContent = 'SEASON  ' + games + ' GP · ' + ppg + ' PPG · ' + rpg + ' RPG · ' + apg + ' APG';
+    $('sheetPoints').textContent = p.points | 0;
+    $('sheetRebounds').textContent = p.rebounds | 0;
+    $('sheetAssists').textContent = p.assists | 0;
+    const fouls = p.fouls | 0;
+    $('sheetFouls').textContent = fouls >= 5 ? 'OUT' : fouls;
+    $('sheetFouls').classList.toggle('out', fouls >= 5);
+    $('sheetPtsHint').textContent = '= team score';
+    $('sheetFoulHint').textContent = fouls >= 5 ? 'fouled out' : 'max 5';
+  }
+
+  // ---------- stat actions -------------------------------------------------
+  function addPoints(side, playerId, delta) {
+    const r = rosterRep.value, s = scoreRep.value;
+    if (!r || !s) return;
+    const team = BB.sideTeam(r, side);
+    const p = BB.player(team, playerId);
+    if (!p) return;
+    pushUndo();
+    const nr = BB.clone(r);
+    const ns = BB.clone(s);
+    const np = BB.player(BB.sideTeam(nr, side), playerId);
+    const applied = Math.max(0, np.points + delta) - np.points;
+    np.points += applied;
+    ns[side].score = Math.max(0, (ns[side].score | 0) + applied);
+    if (applied > 0) {
+      if (run.side === side) run.points += applied;
+      else { run.side = side; run.points = applied; }
+    } else if (applied < 0 && run.side === side) {
+      run.points = Math.max(0, run.points + applied);
+    }
+    rosterRep.value = nr;
+    scoreRep.value = ns;
+  }
+
+  function addPlayerStat(side, playerId, stat, delta) {
+    const r = rosterRep.value;
+    if (!r) return;
+    const team = BB.sideTeam(r, side);
+    if (!BB.player(team, playerId)) return;
+    pushUndo();
+    const nr = BB.clone(r);
+    const np = BB.player(BB.sideTeam(nr, side), playerId);
+    let foulApplied = 0;
+    if (stat === 'fouls') {
+      const before = np.fouls | 0;
+      np.fouls = clamp(before + delta, 0, 5);
+      foulApplied = np.fouls - before;
+      const ns = BB.clone(scoreRep.value);
+      if (ns) {
+        ns[side].fouls = clamp((ns[side].fouls | 0) + foulApplied, 0, 99);
+        if ((ns[side].fouls | 0) >= 5) ns[side].bonus = true;
+        scoreRep.value = ns;
+      }
+    } else {
+      np[stat] = Math.max(0, (np[stat] | 0) + delta);
+    }
+    rosterRep.value = nr;
+    if (stat === 'fouls' && foulApplied > 0) {
+      const out = (np.fouls | 0) >= 5;
+      fireFlyout({
+        kind: out ? 'foulOut' : 'foul',
+        mode: 'oneLine',
+        title: out ? 'FOULED OUT' : 'FOUL',
+        side: side,
+        accent: teamAccent(side),
+        autoHideAfter: out ? 4500 : 4000
+      });
+    }
+  }
+
+  function teamFoul(side, delta) {
+    commitBoard(function (n) {
+      n[side].fouls = clamp((n[side].fouls | 0) + delta, 0, 99);
+      if (n[side].fouls >= 5) n[side].bonus = true;
+    });
+  }
+
+  function adjustScore(side, delta) {
+    if (!scoreRep.value) return;
+    const before = scoreRep.value[side].score | 0;
+    const next = clamp(before + delta, 0, 999);
+    const applied = next - before;
+    commitBoard(function (n) { n[side].score = next; });
+    if (applied > 0) {
+      if (run.side === side) run.points += applied;
+      else { run.side = side; run.points = applied; }
+    } else if (applied < 0 && run.side === side) {
+      run.points = Math.max(0, run.points + applied);
+    }
+  }
+
+  // ---------- overlays -----------------------------------------------------
+  function showSplash(side, p) {
+    if (!p) return;
+    const team = teamOf(side);
+    const S = board ? board[side] : null;
+    const c = cfg || {};
+    psRep.value = {
+      visible: true,
+      team: side,
+      playerId: p.id || '',
+      name: p.name || '',
+      number: p.number || '',
+      position: p.position || '',
+      points: p.points | 0,
+      rebounds: p.rebounds | 0,
+      assists: p.assists | 0,
+      photo: p.photo || '',
+      logo: (team && team.logo) || (S && S.logo) || '',
+      background: c.background || BB.SPLASH_BG,
+      accent: c.accent || '#1a3fd0',
+      holdSeconds: clamp(c.holdSeconds || 9, 1, 60)
+    };
+    status('Player splash: ' + (p.name || '#') + '.', 'good');
+  }
+
+  // ---------- team picker --------------------------------------------------
+  function openPicker(side) {
+    if (!roster) return;
+    const all = BB.teamsArray(roster);
+    const list = $('pickList');
+    list.innerHTML = '';
+    const currentId = side === 'home' ? roster.activeHome : roster.activeAway;
+    const candidates = all.filter(function (t) { return side === 'home' ? t.home : !t.home; });
+    $('pickTitle').textContent = side === 'home' ? 'Home team' : 'Opponent';
+    if (!candidates.length) {
+      const empty = document.createElement('div');
+      empty.className = 'note';
+      empty.textContent = side === 'home'
+        ? 'No home teams yet. Add one in Library → Teams and tick "Home".'
+        : 'No opponents yet. Add one in Library → Teams.';
+      list.appendChild(empty);
+    }
+    candidates.forEach(function (t) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pickRow' + (t.id === currentId ? ' current' : '');
+      b.innerHTML = '<span class="swatch" style="background:' + BB.esc(t.color || '#888') + '"></span>' +
+        '<span><span>' + BB.esc(t.name) + '</span><br><span class="psub">' +
+        BB.esc(t.abbr || '') + (t.home ? ' · HOME' : ' · AWAY') + ' · ' + ((t.players || []).length) + ' PLAYERS</span></span>' +
+        (t.id === currentId ? '<span class="pmark">ACTIVE</span>' : '');
+      b.addEventListener('click', function () {
+        $('pickModal').classList.remove('open');
+        chooseTeam(side, t.id);
+      });
+      list.appendChild(b);
+    });
+    $('pickModal').classList.add('open');
+  }
+
+  function gameInProgress() {
+    if (!board) return false;
+    return (board.home.score | 0) > 0 || (board.away.score | 0) > 0 ||
+      (board.home.fouls | 0) > 0 || (board.away.fouls | 0) > 0 ||
+      board.gameClock.running || (board.gameClock.seconds | 0) < 600 ||
+      (board.period && board.period !== '1st Quarter');
+  }
+
+  function chooseTeam(side, teamId) {
+    if (!roster || !board) return;
+    const currentId = side === 'home' ? roster.activeHome : roster.activeAway;
+    if (currentId === teamId) return;
+    if (gameInProgress()) {
+      if (!confirm('Switching teams resets the score, clocks, fouls and game stats for this game. Continue?')) return;
+    }
+    pushUndo();
+    const nr = BB.clone(roster);
+    const ns = BB.clone(board);
+    if (side === 'home') nr.activeHome = teamId; else nr.activeAway = teamId;
+    BB.zeroAllGameStats(nr);
+    nr.finalized = false;
+    const homeTeam = BB.team(nr, nr.activeHome);
+    const awayTeam = BB.team(nr, nr.activeAway);
+    const hi = BB.identity(homeTeam, { name: 'HOME', abbr: 'HOME', color: '#ffffff', logo: '' });
+    const ai = BB.identity(awayTeam, { name: 'AWAY', abbr: 'AWAY', color: '#000000', logo: '' });
+    const slots = clamp((ns.timeoutSlots | 0) || 5, 1, 7);
+    ns.home = { name: hi.name, abbr: hi.abbr, color: hi.color, logo: hi.logo, score: 0, timeouts: slots, fouls: 0, bonus: false };
+    ns.away = { name: ai.name, abbr: ai.abbr, color: ai.color, logo: ai.logo, score: 0, timeouts: slots, fouls: 0, bonus: false };
+    ns.gameClock = { seconds: 600, running: false };
+    ns.shotClock = { seconds: 24, running: false };
+    ns.period = '1st Quarter';
+    ns.possession = null;
+    ns.possessionArrow = null;
+    ns.view = 'bar';
+    BB.applyFreshLineup(ns, nr);
+    rosterRep.value = nr;
+    scoreRep.value = ns;
+    lastLogo.home = null; lastLogo.away = null;
+    lastPickLogo.home = null; lastPickLogo.away = null;
+    resetRun();
+    hideOverlays();
+    status('Teams set. New game reset.', 'good');
+  }
+
+  // ---------- new game / finalize -----------------------------------------
+  function newGame() {
+    if (!roster || !board) return;
+    if (!confirm('Start a new game? Scores, clocks, fouls, timeouts and player game stats reset. Teams, rosters and season stats are kept.')) return;
+    pushUndo();
+    const nr = BB.clone(roster);
+    BB.zeroAllGameStats(nr);
+    nr.finalized = false;
+    const ns = BB.clone(board);
+    const slots = clamp((ns.timeoutSlots | 0) || 5, 1, 7);
+    ns.home = Object.assign({}, ns.home, { score: 0, timeouts: slots, fouls: 0, bonus: false });
+    ns.away = Object.assign({}, ns.away, { score: 0, timeouts: slots, fouls: 0, bonus: false });
+    ns.gameClock = { seconds: 600, running: false };
+    ns.shotClock = { seconds: 24, running: false };
+    ns.period = '1st Quarter';
+    ns.possession = null;
+    ns.possessionArrow = null;
+    ns.view = 'bar';
+    BB.applyFreshLineup(ns, nr);
+    rosterRep.value = nr;
+    scoreRep.value = ns;
+    resetRun();
+    hideOverlays();
+    status('New game ready.', 'good');
+  }
+
+  function finalizeRows() {
+    return Array.prototype.slice.call($('finalList').querySelectorAll('input[type=checkbox]'));
+  }
+
+  function openFinalize() {
+    if (!roster || !board) return;
+    if (roster.finalized) { status('This game is already finalized.', 'bad'); return; }
+    const list = $('finalList');
+    list.innerHTML = '';
+    let any = false;
+    ['home', 'away'].forEach(function (side) {
+      const team = teamOf(side);
+      if (!team) return;
+      const group = document.createElement('div');
+      group.className = 'finalGroup';
+      group.textContent = (side === 'home' ? 'HOME · ' : 'AWAY · ') + team.name;
+      list.appendChild(group);
+      (team.players || []).forEach(function (p) {
+        any = true;
+        const row = document.createElement('label');
+        row.className = 'finalRow';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.dataset.side = side;
+        cb.dataset.playerId = p.id;
+        const mins = BB.playSeconds(board, side, p.id);
+        cb.checked = (p.points | 0) > 0 || (p.rebounds | 0) > 0 || (p.assists | 0) > 0 ||
+          (p.fouls | 0) > 0 || mins > 0;
+        const who = document.createElement('span');
+        who.textContent = (p.number ? '#' + p.number + '  ' : '') + (p.name || 'Unnamed');
+        const stat = document.createElement('span');
+        stat.className = 'fstat';
+        stat.textContent = (p.points | 0) + ' PTS · ' + (p.rebounds | 0) + ' REB · ' +
+          (p.assists | 0) + ' AST · ' + (p.fouls | 0) + ' PF · ' + BB.fmt(mins);
+        row.appendChild(cb); row.appendChild(who); row.appendChild(stat);
+        list.appendChild(row);
+      });
+    });
+    if (!any) {
+      const empty = document.createElement('div');
+      empty.className = 'note';
+      empty.textContent = 'No players on the active teams. Add rosters in the Library first.';
+      list.appendChild(empty);
+    }
+    $('finalModal').classList.add('open');
+  }
+
+  function setFinalizeAll(checked) {
+    finalizeRows().forEach(function (cb) { cb.checked = checked; });
+  }
+
+  function doFinalize() {
+    if (!roster || !board) return;
+    if (roster.finalized) { $('finalModal').classList.remove('open'); status('Already finalized.', 'bad'); return; }
+    const picks = {};
+    finalizeRows().forEach(function (cb) {
+      if (cb.checked) picks[cb.dataset.side + '|' + cb.dataset.playerId] = true;
+    });
+    pushUndo();
+    const nr = BB.clone(roster);
+    const ns = BB.clone(scoreRep.value);
+    const pt = (ns.playTime && typeof ns.playTime === 'object') ? ns.playTime : { home: {}, away: {} };
+    const log = BB.clone(logRep.value || { games: [] });
+    log.games = Array.isArray(log.games) ? log.games : [];
+
+    ['home', 'away'].forEach(function (side) {
+      const teamId = side === 'home' ? nr.activeHome : nr.activeAway;
+      const team = BB.team(nr, teamId);
+      if (!team) return;
+      (team.players || []).forEach(function (p) {
+        const secs = (pt[side] && pt[side][p.id]) ? Math.max(0, pt[side][p.id] | 0) : 0;
+        if (picks[side + '|' + p.id]) {
+          const s = p.season || BB.blankSeason();
+          s.games = Math.max(0, (s.games | 0) + 1);
+          s.points = Math.max(0, (s.points | 0) + (p.points | 0));
+          s.rebounds = Math.max(0, (s.rebounds | 0) + (p.rebounds | 0));
+          s.assists = Math.max(0, (s.assists | 0) + (p.assists | 0));
+          s.seconds = Math.max(0, (s.seconds | 0) + secs);
+          p.season = s;
+        }
+        p.points = 0; p.rebounds = 0; p.assists = 0; p.fouls = 0;
+      });
+    });
+
+    nr.finalized = true;
+    ns.playTime = { home: {}, away: {} };
+    log.games.unshift({
+      id: BB.uid('game-'),
+      date: BB.today(),
+      homeName: ns.home.name || 'HOME',
+      awayName: ns.away.name || 'AWAY',
+      homeScore: ns.home.score | 0,
+      awayScore: ns.away.score | 0,
+      notes: 'Final'
+    });
+    // One bb write keeps roster + game log atomic (no torn intermediate state).
+    bbRep.value = Object.assign({}, bbRep.value, { roster: nr, gameLog: log });
+    scoreRep.value = ns;
+    $('finalModal').classList.remove('open');
+    resetRun();
+    hideOverlays();
+    status('Game finalized — season totals updated.', 'good');
+  }
+
+  // ---------- timeout flyouts -----------------------------------------------
+  // The 30s / FULL buttons are the normal way to call a timeout. They spend a
+  // timeout and fire a self-clearing flyout. The +/-/SET controls are purely
+  // corrective and never touch the flyout.
+  function callTimeout(side, kind) {
+    if (!scoreRep.value || !bbRep.value) return;
+    let remaining = 0;
+    commitBoard(function (n) {
+      n[side].timeouts = clamp((n[side].timeouts | 0) - 1, 0, slotCount());
+      remaining = n[side].timeouts;
+    });
+    const team = teamOf(side);
+    const name = (team && team.name) || (side === 'home' ? 'HOME' : 'AWAY');
+    const label = kind === 'full' ? 'FULL TIMEOUT' : '30s TIMEOUT';
+    const left = remaining + (remaining === 1 ? ' TIMEOUT LEFT' : ' TIMEOUTS LEFT');
+    fireFlyout({
+      kind: 'timeout',
+      mode: 'oneLine',
+      title: label,
+      side: side,
+      accent: teamAccent(side),
+      autoHideAfter: 5000
+    });
+    status(name + ' — ' + label.toLowerCase() + ', ' + left.toLowerCase() + '.', 'good');
+  }
+
+  // ---------- lower third ---------------------------------------------------
+  // Presets shown in the STAT LINE dropdown. Each builds from the selected
+  // player; Custom leaves the text field fully editable.
+  const LT_PRESETS = [
+    { id: 'pra', label: 'PTS · REB · AST (game)', build: function (p) {
+      return (p.points | 0) + ' PTS, ' + (p.rebounds | 0) + ' REB, ' + (p.assists | 0) + ' AST';
+    } },
+    { id: 'pr', label: 'PTS · REB (game)', build: function (p) {
+      return (p.points | 0) + ' PTS, ' + (p.rebounds | 0) + ' REB';
+    } },
+    { id: 'pa', label: 'PTS · AST (game)', build: function (p) {
+      return (p.points | 0) + ' PTS, ' + (p.assists | 0) + ' AST';
+    } },
+    { id: 'p', label: 'PTS (game)', build: function (p) {
+      return (p.points | 0) + ' PTS';
+    } },
+    { id: 'ra', label: 'REB · AST (game)', build: function (p) {
+      return (p.rebounds | 0) + ' REB, ' + (p.assists | 0) + ' AST';
+    } },
+    { id: 'avg3', label: 'PPG · RPG · APG (season avg)', build: function (p) {
+      const s = p.season || BB.blankSeason();
+      const g = s.games | 0;
+      const avg = function (v) { return g ? (v / g).toFixed(1) : '0.0'; };
+      return avg(s.points) + ' PPG, ' + avg(s.rebounds) + ' RPG, ' + avg(s.assists) + ' APG';
+    } },
+    { id: 'ppg', label: 'PPG (season avg)', build: function (p) {
+      const s = p.season || BB.blankSeason();
+      const g = s.games | 0;
+      return (g ? (s.points / g).toFixed(1) : '0.0') + ' PPG';
+    } },
+    { id: 'totals', label: 'Season totals (PTS · REB · AST)', build: function (p) {
+      const s = p.season || BB.blankSeason();
+      return (s.points | 0) + ' PTS, ' + (s.rebounds | 0) + ' REB, ' + (s.assists | 0) + ' AST';
+    } },
+    { id: 'custom', label: 'Custom text', build: null }
+  ];
+  LT_PRESETS.forEach(function (p) {
+    const o = document.createElement('option');
+    o.value = p.id;
+    o.textContent = p.label;
+    $('ltPreset').appendChild(o);
+  });
+
+  function ltPlayerObj() {
+    if (!ltPlayer || !ltPlayer.id) return null;
+    return BB.player(teamOf(ltPlayer.side), ltPlayer.id);
+  }
+  function fillLtStat() {
+    const preset = LT_PRESETS.find(function (p) { return p.id === $('ltPreset').value; });
+    if (!preset || !preset.build) return;
+    const p = ltPlayerObj();
+    if (p) $('ltStat').value = preset.build(p);
+  }
+  function paintLtSide() {
+    $('ltHome').classList.toggle('on', ltSide === 'home');
+    $('ltAway').classList.toggle('on', ltSide === 'away');
+  }
+  function openLowerThird(side, player) {
+    const cur = ltRep.value || {};
+    ltSide = side === 'away' ? 'away' : 'home';
+    ltPlayer = player || null;
+    if (player) {
+      const p = ltPlayerObj();
+      const team = teamOf(ltSide);
+      $('ltName').value = (p && p.name) || '';
+      $('ltRole').value = (p && p.position) || (team && team.name) || '';
+      $('ltPreset').value = ltPresetId;
+      fillLtStat();
+    } else {
+      $('ltName').value = cur.name || '';
+      $('ltRole').value = cur.role || '';
+      $('ltPreset').value = 'custom';
+      $('ltStat').value = cur.stat || '';
+    }
+    $('ltHold').value = clamp(cur.holdSeconds || 9, 1, 60);
+    paintLtSide();
+    $('ltModal').classList.add('open');
+  }
+  function openLowerThirdFromDock() {
+    const cur = ltRep.value || {};
+    let side = 'home';
+    if (board && cur.accent) {
+      if (cur.accent === board.away.color) side = 'away';
+      else if (cur.accent === board.home.color) side = 'home';
+    }
+    openLowerThird(side, null);
+  }
+  function closeLowerThird() { $('ltModal').classList.remove('open'); }
+  function showLowerThird() {
+    if (!scoreRep.value) return;
+    const team = teamOf(ltSide);
+    const color = (board && board[ltSide] && board[ltSide].color) || (team && team.color) || '#1a2f7a';
+    const role = $('ltRole').value.trim() || (team && team.name) || '';
+    const hold = clamp(parseInt($('ltHold').value, 10) || 9, 1, 60);
+    ltRep.value = {
+      visible: true,
+      name: $('ltName').value.trim(),
+      role: role,
+      stat: $('ltStat').value.trim(),
+      accent: color,
+      holdSeconds: hold
+    };
+    $('ltModal').classList.remove('open');
+    status('Lower third on air.', 'good');
+  }
+  function hideLowerThird() {
+    if (ltRep.value) ltRep.value = Object.assign({}, ltRep.value, { visible: false });
+    status('Lower third hidden.');
+  }
+
+  // ---------- flyout editor -------------------------------------------------
+  function openFlyout() {
+    const f = (bbRep.value && bbRep.value.flyout) || {};
+    flyEdit.mode = f.mode === 'oneLine' || f.mode === 'center' ? f.mode : 'card';
+    flyEdit.side = f.side === 'home' || f.side === 'away' ? f.side : 'center';
+    $('flyKicker').value = f.kicker || '';
+    $('flyTitle').value = f.title || '';
+    $('flySub').value = f.sub || '';
+    $('flyHold').value = clamp(Math.round((f.autoHideAfter | 0) / 1000) || 4, 1, 10);
+    paintFlyMode();
+    paintFlySide();
+    fillFlyPresets('');
+    $('flyModal').classList.add('open');
+    setTimeout(function () { $('flyTitle').focus(); }, 30);
+  }
+  function closeFlyout() { $('flyModal').classList.remove('open'); }
+  function setFlyout(visible) {
+    if (!bbRep.value) return;
+    if (!visible) {
+      bbRep.value = Object.assign({}, bbRep.value, {
+        flyout: Object.assign({}, bbRep.value.flyout || {}, { visible: false, autoHideAfter: 0 })
+      });
+      flyoutPriorityNow = 0;
+      closeFlyout();
+      status('Flyout hidden.');
+      return;
+    }
+    const hold = clamp(parseInt($('flyHold').value, 10) || 4, 1, 10);
+    const side = flyEdit.side;
+    let kicker = $('flyKicker').value.trim();
+    let title = $('flyTitle').value.trim();
+    const sub = $('flySub').value.trim();
+    // One-line mode has no kicker, so accept text typed in either field.
+    if (flyEdit.mode === 'oneLine' && !title) { title = kicker; kicker = ''; }
+    const ok = fireFlyout({
+      kind: 'manual',
+      mode: flyEdit.mode,
+      kicker: kicker,
+      title: title,
+      sub: sub,
+      side: side,
+      accent: side === 'home' || side === 'away' ? teamAccent(side) : '#ffd54a',
+      autoHideAfter: hold * 1000
+    });
+    closeFlyout();
+    status(ok ? 'Flyout shown.' : 'Flyout could not be shown.', ok ? 'good' : 'bad');
+  }
+  function saveFlyPreset() {
+    const title = $('flyTitle').value.trim() || 'PRESET';
+    const label = String(window.prompt('Preset name', title) || '').trim();
+    if (!label) return;
+    const saved = loadSavedPresets();
+    saved.push({
+      id: 'custom-' + Date.now().toString(36),
+      label: label.toUpperCase(),
+      mode: flyEdit.mode,
+      side: flyEdit.side,
+      kicker: $('flyKicker').value.trim(),
+      title: $('flyTitle').value.trim(),
+      sub: $('flySub').value.trim(),
+      hold: clamp(parseInt($('flyHold').value, 10) || 4, 1, 10)
+    });
+    try { localStorage.setItem(FLY_PRESET_KEY, JSON.stringify(saved)); } catch (e) {}
+    fillFlyPresets(saved[saved.length - 1].id);
+    status('Flyout preset saved.', 'good');
+  }
+  function deleteFlyPreset() {
+    const id = $('flyPreset').value;
+    const saved = loadSavedPresets();
+    const idx = saved.findIndex(function (p) { return p.id === id; });
+    if (idx < 0) { status('Select a saved preset to delete (built-ins are fixed).', 'bad'); return; }
+    saved.splice(idx, 1);
+    try { localStorage.setItem(FLY_PRESET_KEY, JSON.stringify(saved)); } catch (e) {}
+    fillFlyPresets('');
+    status('Flyout preset deleted.', 'good');
+  }
+
+  // ---------- numeric modal ------------------------------------------------
+  function openNumber(title, value, onSave) {
+    $('numTitle').textContent = title;
+    $('numInput').value = String(value == null ? '' : value);
+    numSave = onSave;
+    $('numModal').classList.add('open');
+    setTimeout(function () { $('numInput').focus(); $('numInput').select(); }, 30);
+  }
+  function closeNumber() {
+    $('numModal').classList.remove('open');
+    numSave = null;
+  }
+
+  // ---------- wiring -------------------------------------------------------
+  // period select
+  BB.PERIODS.forEach(function (p) {
+    const o = document.createElement('option');
+    o.value = p; o.textContent = BB.shortPeriod(p);
+    $('periodSel').appendChild(o);
+  });
+  $('periodSel').addEventListener('change', function (e) {
+    commitBoard(function (n) { n.period = e.target.value; });
+  });
+  $('periodPrev').addEventListener('click', function () {
+    commitBoard(function (n) {
+      const i = BB.PERIODS.indexOf(n.period);
+      n.period = BB.PERIODS[Math.max(0, (i < 0 ? 0 : i) - 1)];
+    });
+  });
+  $('periodNext').addEventListener('click', function () {
+    commitBoard(function (n) {
+      const i = BB.PERIODS.indexOf(n.period);
+      n.period = BB.PERIODS[Math.min(BB.PERIODS.length - 1, (i < 0 ? 0 : i) + 1)];
+    });
+  });
+
+  // clocks
+  $('gameToggle').addEventListener('click', function () {
+    commitBoard(function (n) {
+      if (n.gameClock.running) n.gameClock.running = false;
+      else if (n.gameClock.seconds > 0) n.gameClock.running = true;
+    });
+  });
+  $('gameSet').addEventListener('click', function () {
+    if (!board) return;
+    openNumber('Game clock (mm:ss)', BB.fmt(board.gameClock.seconds), function (raw) {
+      const s = BB.parseMMSS(raw);
+      if (s === null) { status('Use mm:ss, e.g. 10:00.', 'bad'); return false; }
+      commitBoard(function (n) { n.gameClock.seconds = Math.min(7200, s); n.gameClock.running = false; });
+      return true;
+    });
+  });
+  $('shotToggle').addEventListener('click', function () {
+    commitBoard(function (n) {
+      if (n.shotClock.running) n.shotClock.running = false;
+      else if (n.shotClock.seconds > 0) n.shotClock.running = true;
+    });
+  });
+  $('shotReset').addEventListener('click', function () {
+    commitBoard(function (n) { n.shotClock = { seconds: 24, running: false }; });
+  });
+  $('shotClock').addEventListener('click', function () {
+    if (!board) return;
+    openNumber('Shot clock (seconds)', board.shotClock.seconds, function (raw) {
+      const s = parseInt(raw, 10);
+      if (!Number.isFinite(s)) { status('Enter a number of seconds.', 'bad'); return false; }
+      commitBoard(function (n) { n.shotClock = { seconds: Math.min(35, Math.max(0, s)), running: false }; });
+      return true;
+    });
+  });
+
+  // score + team fouls + timeouts + bonus + possession
+  document.querySelectorAll('[data-score-side]').forEach(function (b) {
+    b.addEventListener('click', function () { adjustScore(b.dataset.scoreSide, parseInt(b.dataset.scoreDelta, 10) || 0); });
+  });
+  ['home', 'away'].forEach(function (side) {
+    $(side + 'Score').addEventListener('click', function () {
+      if (!board) return;
+      openNumber(side.toUpperCase() + ' score', board[side].score, function (raw) {
+        const v = parseInt(raw, 10);
+        if (!Number.isFinite(v)) { status('Enter a score.', 'bad'); return false; }
+        commitBoard(function (n) { n[side].score = clamp(v, 0, 999); });
+        return true;
+      });
+    });
+    $(side + 'FoulPill').querySelectorAll('[data-team-foul]').forEach(function (b) {
+      b.addEventListener('click', function () { teamFoul(b.dataset.teamFoul, parseInt(b.dataset.delta, 10) || 0); });
+    });
+    $(side + 'Bonus').addEventListener('change', function (e) {
+      commitBoard(function (n) { n[side].bonus = e.target.checked; });
+    });
+    $(side + 'Poss').addEventListener('change', function () {
+      commitBoard(function (n) { n.possession = n.possession === side ? null : side; });
+    });
+    $(side + 'TOUse').addEventListener('click', function () {
+      if (!confirm('Correct ' + side.toUpperCase() + ' timeout count down by one? This does not call a timeout.')) return;
+      commitBoard(function (n) { n[side].timeouts = clamp((n[side].timeouts | 0) - 1, 0, slotCount()); });
+    });
+    $(side + 'TOPlus').addEventListener('click', function () {
+      if (!confirm('Correct ' + side.toUpperCase() + ' timeout count up by one?')) return;
+      commitBoard(function (n) { n[side].timeouts = clamp((n[side].timeouts | 0) + 1, 0, slotCount()); });
+    });
+    $(side + 'TO30').addEventListener('click', function () { callTimeout(side, '30'); });
+    $(side + 'TOFull').addEventListener('click', function () { callTimeout(side, 'full'); });
+    $(side + 'Run').addEventListener('click', function () { fireRun(side); });
+    $(side + 'TO').addEventListener('click', function () {
+      if (!board) return;
+      openNumber(side.toUpperCase() + ' timeouts', board[side].timeouts, function (raw) {
+        const v = parseInt(raw, 10);
+        if (!Number.isFinite(v)) { status('Enter a number.', 'bad'); return false; }
+        commitBoard(function (n) { n[side].timeouts = clamp(v, 0, slotCount()); });
+        return true;
+      });
+    });
+  });
+
+  // score bug display settings
+  function slotCount() { return clamp((board && board.timeoutSlots | 0) || 5, 1, 7); }
+  function setSlots(delta) {
+    commitBoard(function (n) {
+      n.timeoutSlots = clamp(((n.timeoutSlots | 0) || 5) + delta, 1, 7);
+      n.home.timeouts = Math.min(n.home.timeouts | 0, n.timeoutSlots);
+      n.away.timeouts = Math.min(n.away.timeouts | 0, n.timeoutSlots);
+    });
+  }
+  $('textModeSeg').addEventListener('click', function (e) {
+    const b = e.target.closest('button[data-mode]');
+    if (!b) return;
+    commitBoard(function (n) { n.textMode = b.dataset.mode; });
+  });
+  $('shotSeg').addEventListener('click', function (e) {
+    const b = e.target.closest('button[data-shot]');
+    if (!b) return;
+    commitBoard(function (n) { n.showShotClock = b.dataset.shot === 'on'; });
+  });
+  $('slotsMinus').addEventListener('click', function () { setSlots(-1); });
+  $('slotsPlus').addEventListener('click', function () { setSlots(1); });
+
+  // graphics
+  $('viewBug').addEventListener('click', function () { commitBoard(function (n) { n.view = 'bar'; }); });
+  $('viewSplash').addEventListener('click', function () { commitBoard(function (n) { n.view = 'splash'; }); });
+  $('psClear').addEventListener('click', function () {
+    if (psRep.value) psRep.value = Object.assign({}, psRep.value, { visible: false });
+    status('Player splash hidden.');
+  });
+  $('flyEdit').addEventListener('click', openFlyout);
+  $('flyClose').addEventListener('click', closeFlyout);
+  $('flyModal').addEventListener('click', function (e) { if (e.target === $('flyModal')) closeFlyout(); });
+  $('flyHide').addEventListener('click', function () { setFlyout(false); });
+  $('flyShow').addEventListener('click', function () { setFlyout(true); });
+  $('flyModePick').addEventListener('click', function (e) {
+    const b = e.target.closest('button[data-flymode]');
+    if (!b) return;
+    flyEdit.mode = b.dataset.flymode;
+    paintFlyMode();
+  });
+  $('flySidePick').addEventListener('click', function (e) {
+    const b = e.target.closest('button[data-flyside]');
+    if (!b) return;
+    flyEdit.side = b.dataset.flyside;
+    paintFlySide();
+  });
+  $('flyPreset').addEventListener('change', function () {
+    const id = $('flyPreset').value;
+    const p = allFlyPresets().find(function (x) { return x.id === id; });
+    if (p) applyFlyPreset(p);
+  });
+  $('flySavePreset').addEventListener('click', saveFlyPreset);
+  $('flyDeletePreset').addEventListener('click', deleteFlyPreset);
+
+  // lower third
+  $('ltEdit').addEventListener('click', openLowerThirdFromDock);
+  $('ltClose').addEventListener('click', closeLowerThird);
+  $('ltModal').addEventListener('click', function (e) { if (e.target === $('ltModal')) closeLowerThird(); });
+  $('ltHide').addEventListener('click', hideLowerThird);
+  $('ltShow').addEventListener('click', showLowerThird);
+  $('ltHome').addEventListener('click', function () { ltSide = 'home'; paintLtSide(); });
+  $('ltAway').addEventListener('click', function () { ltSide = 'away'; paintLtSide(); });
+  $('ltPreset').addEventListener('change', function () {
+    ltPresetId = $('ltPreset').value;
+    if (ltPresetId === 'custom') { $('ltStat').focus(); return; }
+    fillLtStat();
+  });
+  $('ltStat').addEventListener('input', function () {
+    if ($('ltPreset').value !== 'custom') {
+      $('ltPreset').value = 'custom';
+      ltPresetId = 'custom';
+    }
+  });
+
+  // team pickers
+  $('homePick').addEventListener('click', function () { openPicker('home'); });
+  $('awayPick').addEventListener('click', function () { openPicker('away'); });
+  $('pickClose').addEventListener('click', function () { $('pickModal').classList.remove('open'); });
+
+  // roster sheet
+  $('sheetClose').addEventListener('click', closeSheet);
+  $('sheetDone').addEventListener('click', closeSheet);
+  $('sheetModal').addEventListener('click', function (e) { if (e.target === $('sheetModal')) closeSheet(); });
+  $('sheetModal').querySelectorAll('[data-pts]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      addPoints(sheet.side, sheet.playerId, parseInt(b.dataset.pts, 10) || 0);
+    });
+  });
+  $('sheetModal').querySelectorAll('[data-rstat]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      addPlayerStat(sheet.side, sheet.playerId, b.dataset.rstat, parseInt(b.dataset.delta, 10) || 0);
+    });
+  });
+  $('sheetSplash').addEventListener('click', function () { showSplash(sheet.side, sheetPlayer()); });
+  $('sheetLower').addEventListener('click', function () {
+    const side = sheet.side;
+    const id = sheet.playerId;
+    if (!side || !id) return;
+    closeSheet();
+    openLowerThird(side, { side: side, id: id });
+  });
+
+  // substitution
+  $('homeSubBtn').addEventListener('click', function () { openSub('home'); });
+  $('awaySubBtn').addEventListener('click', function () { openSub('away'); });
+  $('subClose').addEventListener('click', closeSub);
+  $('subDone').addEventListener('click', closeSub);
+  $('subModal').addEventListener('click', function (e) { if (e.target === $('subModal')) closeSub(); });
+  $('subAuto').addEventListener('click', function () { autoFill(sub.side); });
+  $('subSave').addEventListener('click', function () { saveStarters(sub.side); });
+
+  // dock
+  $('undoBtn').addEventListener('click', undo);
+  $('newGameBtn').addEventListener('click', newGame);
+  $('finalizeBtn').addEventListener('click', openFinalize);
+  $('finalClose').addEventListener('click', function () { $('finalModal').classList.remove('open'); });
+  $('finalCancel').addEventListener('click', function () { $('finalModal').classList.remove('open'); });
+  $('finalAll').addEventListener('click', function () { setFinalizeAll(true); });
+  $('finalNone').addEventListener('click', function () { setFinalizeAll(false); });
+  $('finalGo').addEventListener('click', doFinalize);
+
+  // ---------- program preview ---------------------------------------------
+  const PREVIEW_KEY = 'bb.previewOpen.v1';
+  function setPreview(open, remember) {
+    const drawer = $('previewDrawer');
+    if (!drawer) return;
+    drawer.classList.toggle('open', !!open);
+    $('previewBtn').classList.toggle('on', !!open);
+    $('previewBtn').setAttribute('aria-pressed', open ? 'true' : 'false');
+    if (remember) {
+      try { localStorage.setItem(PREVIEW_KEY, open ? '1' : '0'); } catch (e) {}
+    }
+    if (open) BB.mountMonitor($('programPreview'), '../graphics/output.html');
+  }
+  let previewOpen = true;
+  try { previewOpen = localStorage.getItem(PREVIEW_KEY) !== '0'; } catch (e) {}
+  setPreview(previewOpen, false);
+  $('previewBtn').addEventListener('click', function () {
+    setPreview(!$('previewDrawer').classList.contains('open'), true);
+  });
+  $('previewClose').addEventListener('click', function () { setPreview(false, true); });
+
+  // numeric modal
+  $('numClose').addEventListener('click', closeNumber);
+  $('numCancel').addEventListener('click', closeNumber);
+  $('numSave').addEventListener('click', function () {
+    if (!numSave) { closeNumber(); return; }
+    const fn = numSave;
+    if (fn($('numInput').value) !== false) closeNumber();
+  });
+  $('numInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') $('numSave').click();
+    if (e.key === 'Escape') closeNumber();
+  });
+
+  // ---------- replicant subscriptions -------------------------------------
+  scoreRep.on('change', function (v) {
+    if (v && v.period !== lastPeriod) {
+      lastPeriod = v.period;
+      resetRun();
+    }
+    board = v;
+    syncIdentities();
+    renderBoard();
+    renderMinutes();
+    const key = JSON.stringify((v && v.lineup) || null);
+    if (key !== lastLineupKey) {
+      lastLineupKey = key;
+      renderRosters();
+      if (sub.side) renderSubModal();
+    }
+    if (sub.side) paintSubMinutes();
+  });
+  rosterRep.on('change', function (v) {
+    roster = v;
+    syncIdentities();
+    renderRosters();
+    renderBoard();
+    paintUndo();
+  });
+  psRep.on('change', function () {
+    const f = bbRep.value && bbRep.value.flyout;
+    if (!f || !f.visible) flyoutPriorityNow = 0;
+    renderLive();
+  });
+  cfgRep.on('change', function (v) { cfg = v || {}; });
+
+  paintUndo();
+  renderCenter();
+})();
+</script>
+</body>
+</html>

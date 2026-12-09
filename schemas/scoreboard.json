@@ -1,0 +1,72 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "home": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "abbr": { "type": "string" },
+        "color": { "type": "string" },
+        "logo": { "type": "string" },
+        "score": { "type": "integer", "minimum": 0 },
+        "timeouts": { "type": "integer", "minimum": 0, "maximum": 7 },
+        "fouls": { "type": "integer", "minimum": 0, "maximum": 99 },
+        "bonus": { "type": "boolean" }
+      },
+      "required": ["name", "abbr", "color", "logo", "score", "timeouts", "fouls", "bonus"]
+    },
+    "away": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "abbr": { "type": "string" },
+        "color": { "type": "string" },
+        "logo": { "type": "string" },
+        "score": { "type": "integer", "minimum": 0 },
+        "timeouts": { "type": "integer", "minimum": 0, "maximum": 7 },
+        "fouls": { "type": "integer", "minimum": 0, "maximum": 99 },
+        "bonus": { "type": "boolean" }
+      },
+      "required": ["name", "abbr", "color", "logo", "score", "timeouts", "fouls", "bonus"]
+    },
+    "gameClock": {
+      "type": "object",
+      "properties": {
+        "seconds": { "type": "integer", "minimum": 0 },
+        "running": { "type": "boolean" }
+      },
+      "required": ["seconds", "running"]
+    },
+    "shotClock": {
+      "type": "object",
+      "properties": {
+        "seconds": { "type": "integer", "minimum": 0 },
+        "running": { "type": "boolean" }
+      },
+      "required": ["seconds", "running"]
+    },
+    "period": { "type": "string" },
+    "possession": { "type": ["string", "null"], "enum": ["home", "away", null] },
+    "possessionArrow": { "type": ["string", "null"], "enum": ["home", "away", null] },
+    "textMode": { "type": "string", "enum": ["abbr", "name"] },
+    "showShotClock": { "type": "boolean" },
+    "timeoutSlots": { "type": "integer", "minimum": 1, "maximum": 7 },
+    "lineup": {
+      "type": "object",
+      "properties": {
+        "home": { "type": "array", "items": { "type": "string" }, "maxItems": 5 },
+        "away": { "type": "array", "items": { "type": "string" }, "maxItems": 5 }
+      }
+    },
+    "playTime": {
+      "type": "object",
+      "properties": {
+        "home": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
+        "away": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } }
+      }
+    },
+    "view": { "type": "string", "enum": ["bar", "splash"] }
+  },
+  "required": ["home", "away", "gameClock", "shotClock", "period", "possession", "possessionArrow", "view"]
+}

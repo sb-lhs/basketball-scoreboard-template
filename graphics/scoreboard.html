@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Basketball Score Bug</title>
+<style>
+  @font-face {
+    font-family: 'Anton';
+    src: url('assets/fonts/anton-400-normal.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: block;
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { width:100%; height:100%; background:transparent; overflow:hidden; }
+
+  /* Authored at the reference's native 3000x1000, scaled to 600x200 on air
+     (0.20), centred 24px off the bottom of the 1920x1080 canvas. */
+  :root { --scale:0.20; }
+
+  #stage {
+    position:absolute; left:50%; bottom:24px;
+    width:3000px; height:1000px;
+    transform:translateX(-50%) scale(var(--scale));
+    transform-origin:bottom center;
+    transition:bottom .35s ease;
+    will-change:transform, bottom;
+  }
+  /* A lower third pushes the bug down out of frame; it returns when the
+     lower third hides. */
+  body.lt-pushed #stage { bottom:-260px; }
+
+  #bug {
+    position:relative; width:100%; height:100%;
+    display:flex; flex-direction:column; justify-content:flex-end;
+    font-family:'Anton', 'Arial Narrow', Impact, sans-serif;
+    color:#fff; text-transform:uppercase;
+    filter:drop-shadow(0 10px 26px rgba(0,0,0,.55));
+  }
+
+  /* ================= TOP TIER ================= */
+  #top { position:relative; height:505px; flex:none; overflow:hidden; }
+  .bgAway, .bgHome, .bgLine { position:absolute; }
+  /* Each side ramps across its own panel so the team colour peaks at the seam.
+     The diagonal is anchored on the scorebug centre at the bottom of the top
+     tier (x=1500) and leans right going up: the black band runs 1615->1635px
+     at the top edge and 1490->1510px at the bottom edge. All three layers are
+     set from the same two corners so the edges never diverge. The centre
+     identifier space stays hidden (see #badge). */
+  .bgAway { z-index:0; top:0; bottom:0; left:1490px; right:0; }
+  .bgHome {
+    z-index:1; top:0; bottom:0; left:0; width:1615px;
+    clip-path:polygon(0 0, 100% 0, 92.26% 100%, 0 100%);
+  }
+  .bgLine {
+    z-index:2; inset:0; background:#000;
+    clip-path:polygon(53.83% 0, 54.5% 0, 50.33% 100%, 49.67% 100%);
+  }
+
+  .side { position:absolute; top:0; height:100%; z-index:3; display:flex; align-items:center; }
+  #homeSide { left:0; width:1350px; padding:0 56px 0 64px; gap:54px; }
+  #awaySide { right:0; width:1350px; padding:0 64px 0 56px; gap:54px; justify-content:flex-end; }
+
+  .logo { width:250px; height:250px; flex:none; display:flex; align-items:center; justify-content:center; }
+  .logo img, .logo video {
+    max-width:100%; max-height:100%; object-fit:contain; display:block;
+    filter:drop-shadow(3px 6px 9px rgba(0,0,0,.55));
+  }
+  .logo.empty { display:none; }
+
+  .name {
+    font-size:300px; line-height:.78; letter-spacing:2px; white-space:nowrap;
+    text-shadow:0 5px 0 rgba(0,0,0,.35), 0 10px 24px rgba(0,0,0,.6);
+    flex:none;
+  }
+
+  .scoreWrap { display:flex; align-items:center; margin-left:auto; }
+  #awaySide .scoreWrap { margin-left:0; margin-right:auto; }
+
+  .score {
+    font-size:360px; line-height:.72; letter-spacing:2px;
+    font-variant-numeric:tabular-nums;
+    text-shadow:0 7px 0 rgba(0,0,0,.32), 0 14px 30px rgba(0,0,0,.6);
+  }
+
+  .poss { width:0; height:0; opacity:0; transition:opacity .12s linear; }
+  #homePoss { border-left:58px solid #fff; border-top:34px solid transparent; border-bottom:34px solid transparent; margin-right:6px; }
+  #awayPoss { border-right:58px solid #fff; border-top:34px solid transparent; border-bottom:34px solid transparent; margin-left:6px; }
+  .poss.on { opacity:1; }
+
+  /* Timeout bars: white bars under the team name/logo, per the reference.
+     Deliberately thicker than the reference's thin bars. The count is
+     configurable (1-7): bars keep their five-slot width and pack toward the
+     outer edge, then compress together when more than five are set. */
+  .toStrip {
+    position:absolute; z-index:4; bottom:10px; height:28px;
+    display:flex; gap:36px;
+  }
+  #homeTimeouts { left:22px; width:calc(50% - 44px); justify-content:flex-start; }
+  #awayTimeouts { right:22px; width:calc(50% - 44px); justify-content:flex-start; flex-direction:row-reverse; }
+  .to {
+    flex:1 1 0; min-width:0; max-width:262px; background:#fff; border-radius:3px;
+    box-shadow:0 3px 8px rgba(0,0,0,.35);
+  }
+  .to.used {
+    background:rgba(255,255,255,.10);
+    box-shadow:inset 0 4px 10px rgba(0,0,0,.75), inset 0 0 0 2px rgba(255,255,255,.12);
+  }
+
+  /* ---- centre network badge ---- */
+  #badge {
+    position:absolute; z-index:6; left:50%; top:50%;
+    transform:translate(-50%,-50%);
+    width:300px; height:300px; background:#000;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:10px; padding:16px 14px;
+    box-shadow:0 10px 26px rgba(0,0,0,.6);
+  }
+  #badgeImg { max-width:214px; max-height:168px; object-fit:contain; display:none; }
+  #badgeImg.on { display:block; }
+  #badgeText { display:flex; flex-direction:column; align-items:center; text-align:center; line-height:.98; }
+  #badgeText span { font-size:52px; letter-spacing:1.5px; white-space:nowrap; }
+  #badgeText span:empty { display:none; }
+  /* Temporarily hidden: two-digit scores were running underneath the square.
+     Remove this rule to bring the badge (and Library → Branding) back. */
+  #badge { display:none; }
+
+  /* ================= BOTTOM TIER ================= */
+  #bottom { position:relative; height:350px; flex:none; display:flex; background:#000; overflow:hidden; }
+
+  .fouls {
+    flex:1; position:relative;
+    display:flex; flex-direction:column;
+    padding:22px 30px 24px;
+  }
+  #awayFoulsBox { align-items:flex-end; }
+
+  .foulsRow { display:flex; align-items:center; gap:48px; width:100%; flex:none; }
+  #awayFoulsBox .foulsRow { flex-direction:row-reverse; }
+
+  .label {
+    font-size:130px; line-height:1; letter-spacing:3px; white-space:nowrap;
+    text-shadow:0 4px 14px rgba(0,0,0,.45);
+  }
+  /* Bonus turns the FOULS label into a yellow BONUS tag in place. */
+  .label.bonus {
+    background:#ffd54a; color:#0b1220; text-shadow:none;
+    padding:.1em .22em .12em; border-radius:.1em;
+  }
+  .foulNum {
+    font-size:130px; line-height:1; letter-spacing:2px; white-space:nowrap;
+    font-variant-numeric:tabular-nums;
+    text-shadow:0 4px 14px rgba(0,0,0,.45);
+  }
+
+  .rule { width:100%; height:4px; background:#fff; margin-top:10px; flex:none; }
+
+  .clockBox {
+    flex:0 0 44%; display:flex; align-items:center; justify-content:center;
+    gap:30px; padding:0 12px;
+  }
+  .period { font-size:159px; line-height:1; letter-spacing:3px; }
+  .gclock { font-size:222px; line-height:.8; letter-spacing:1px; font-variant-numeric:tabular-nums; }
+  .shot { font-size:123px; line-height:.8; letter-spacing:1px; font-variant-numeric:tabular-nums; display:none; }
+  .shot.on { display:block; }
+  /* While the shot clock is up it takes room, so the game clock steps aside. */
+  body.shot-on .clockBox { gap:20px; }
+  body.shot-on .period { font-size:117px; }
+  body.shot-on .gclock { font-size:166px; }
+  body.shot-on .shot { font-size:114px; }
+
+  /* full-screen splashes take over; lower thirds leave the bug up */
+  body.hidden-view #stage { display:none; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bug">
+    <div id="top">
+      <div class="bgAway" id="bgAway"></div>
+      <div class="bgHome" id="bgHome"></div>
+      <div class="bgLine"></div>
+
+      <div class="side" id="homeSide">
+        <div class="logo empty" id="homeLogo"></div>
+        <div class="name" id="homeName">HOME</div>
+        <div class="scoreWrap">
+          <div class="poss" id="homePoss"></div>
+          <div class="score" id="homeScore">0</div>
+        </div>
+      </div>
+
+      <div class="side" id="awaySide">
+        <div class="scoreWrap">
+          <div class="score" id="awayScore">0</div>
+          <div class="poss" id="awayPoss"></div>
+        </div>
+        <div class="name" id="awayName">AWAY</div>
+        <div class="logo empty" id="awayLogo"></div>
+      </div>
+
+      <div id="badge">
+        <img id="badgeImg" alt="">
+        <div id="badgeText"><span id="badge1">THE</span><span id="badge2">DEN</span></div>
+      </div>
+
+      <div class="toStrip" id="homeTimeouts"></div>
+      <div class="toStrip" id="awayTimeouts"></div>
+    </div>
+
+    <div id="bottom">
+      <div class="fouls" id="homeFoulsBox">
+        <div class="foulsRow" id="homeFoulsRow">
+          <span class="label" id="homeFoulLabel">FOULS</span>
+          <span class="foulNum" id="homeFoulNum">0</span>
+        </div>
+        <div class="rule"></div>
+      </div>
+
+      <div class="clockBox">
+        <span class="period" id="period">1ST</span>
+        <span class="gclock" id="clock">10:00</span>
+        <span class="shot" id="shot">:24</span>
+      </div>
+
+      <div class="fouls" id="awayFoulsBox">
+        <div class="foulsRow" id="awayFoulsRow">
+          <span class="label" id="awayFoulLabel">FOULS</span>
+          <span class="foulNum" id="awayFoulNum">0</span>
+        </div>
+        <div class="rule"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  // Preview iframes render live data but must never affect the on-air state.
+  var PREVIEW = /[?&]preview=1/.test(location.search);
+
+  var PERIOD_LABEL = {
+    '1st Quarter': '1ST', '2nd Quarter': '2ND', '3rd Quarter': '3RD', '4th Quarter': '4TH',
+    'Overtime': 'OT', 'Overtime 2': 'OT2', 'Overtime 3': 'OT3', 'Final': 'FINAL'
+  };
+
+  function fmt(sec) {
+    sec = Math.max(0, sec | 0);
+    return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+  }
+  function isVideoUrl(u) { return /\.(mp4|webm)(\?|$)/i.test(u || ''); }
+
+  // ---- colour maths: derive a dark-to-bright gradient from one team colour --
+  function hexToRgb(h) {
+    h = String(h || '').trim().replace('#', '');
+    if (!/^[0-9a-f]{6}$/i.test(h)) return null;
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+  function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    var max = Math.max(r, g, b), min = Math.min(r, g, b);
+    var h = 0, s = 0, l = (max + min) / 2;
+    if (max !== min) {
+      var d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h /= 6;
+    }
+    return [h, s, l];
+  }
+  function hslToHex(h, s, l) {
+    function hue(p, q, t) {
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    }
+    var r, g, b;
+    if (s === 0) { r = g = b = l; }
+    else {
+      var q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+      var p = 2 * l - q;
+      r = hue(p, q, h + 1 / 3); g = hue(p, q, h); b = hue(p, q, h - 1 / 3);
+    }
+    function to(v) { return Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0'); }
+    return '#' + to(r) + to(g) + to(b);
+  }
+  // Cap the lightness so white text always stays legible.
+  function shade(hex, maxL, satMul) {
+    var rgb = hexToRgb(hex);
+    if (!rgb) return null;
+    var hsl = rgbToHsl(rgb[0], rgb[1], rgb[2]);
+    return hslToHex(hsl[0], Math.min(1, hsl[1] * (satMul || 1)), Math.min(hsl[2], maxL));
+  }
+
+  var lastV = null;
+  var el = {};
+  ['bgHome', 'bgAway', 'homeLogo', 'awayLogo', 'homeName', 'awayName', 'homeScore', 'awayScore',
+   'homePoss', 'awayPoss', 'badge', 'badgeImg', 'badge1', 'badge2', 'homeFoulLabel', 'awayFoulLabel',
+   'homeFoulNum', 'awayFoulNum',
+   'homeFoulsRow', 'awayFoulsRow',
+   'homeTimeouts', 'awayTimeouts', 'period', 'clock', 'shot'
+  ].forEach(function (id) { el[id] = document.getElementById(id); });
+
+  function paintMedia(box, url) {
+    box.innerHTML = '';
+    if (!url) { box.classList.add('empty'); return; }
+    box.classList.remove('empty');
+    if (isVideoUrl(url)) {
+      var v = document.createElement('video');
+      v.src = url; v.autoplay = true; v.muted = true; v.loop = true; v.playsInline = true;
+      v.onerror = function () { box.classList.add('empty'); };
+      box.appendChild(v);
+      try { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
+    } else {
+      var img = document.createElement('img');
+      img.src = url;
+      img.onerror = function () { box.classList.add('empty'); };
+      box.appendChild(img);
+    }
+  }
+
+  function paintTimeouts(box, total, slots) {
+    var max = Math.min(7, Math.max(1, slots | 0));
+    var avail = Math.max(0, Math.min(max, total | 0));
+    var html = '';
+    for (var i = 0; i < max; i++) {
+      html += '<span class="to' + (i < avail ? '' : ' used') + '"></span>';
+    }
+    if (box.dataset.k === html) return;
+    box.dataset.k = html;
+    box.innerHTML = html;
+  }
+
+  function fitName(node, maxWidth, baseSize) {
+    var size = baseSize;
+    node.style.fontSize = size + 'px';
+    while (size > 64 && node.scrollWidth > maxWidth) {
+      size -= 4;
+      node.style.fontSize = size + 'px';
+    }
+  }
+
+  // Grow the fouls line to fill its panel without spilling past the edge.
+  // Starts from the safe CSS size (130px) so the base stays inside the panel
+  // even if this never runs; grows to 167px (15% down from 196px).
+  function fitFouls(row, labelEl, numEl) {
+    var key = labelEl.textContent + '|' + numEl.textContent;
+    var avail = row.clientWidth;
+    if (!avail) return;
+    if (row.dataset.fit === key) return;
+    row.dataset.fit = key;
+    var gap = parseFloat(getComputedStyle(row).columnGap) || 48;
+    var size = 130;
+    function apply(s) {
+      labelEl.style.fontSize = s + 'px';
+      numEl.style.fontSize = s + 'px';
+    }
+    apply(size);
+    while (size < 167) {
+      apply(size + 2);
+      if (labelEl.offsetWidth + numEl.offsetWidth + gap + 8 > avail) {
+        apply(size);
+        break;
+      }
+      size += 2;
+    }
+  }
+
+  function textFor(side, mode) {
+    var t = side || {};
+    if (mode === 'name') return (t.name || t.abbr || '').toString();
+    return (t.abbr || t.name || '').toString();
+  }
+
+  function paintBadge(branding) {
+    var b = branding || {};
+    if (b.image) {
+      if (el.badgeImg.getAttribute('src') !== b.image) el.badgeImg.src = b.image;
+      el.badgeImg.classList.add('on');
+    } else {
+      el.badgeImg.classList.remove('on');
+    }
+    el.badge1.textContent = b.line1 || '';
+    el.badge2.textContent = b.line2 || '';
+  }
+
+  function render(v) {
+    if (!v) return;
+    lastV = v;
+
+    var home = v.home || {}, away = v.away || {};
+    var mode = v.textMode === 'name' ? 'name' : 'abbr';
+
+    // Gradient: near-black at the outer edge to the team colour at the centre.
+    var homeCol = shade(home.color, 0.55, 1.05) || '#8c8c8c';
+    var awayCol = shade(away.color, 0.55, 1.05) || '#000000';
+    el.bgHome.style.background = 'linear-gradient(90deg, #050510 0%, ' + homeCol + ' 100%)';
+    el.bgAway.style.background = 'linear-gradient(90deg, ' + awayCol + ' 0%, ' +
+      (shade(away.color, 0.18, 1) || '#000000') + ' 100%)';
+
+    // Bottom tier picks up the same team colours, held darker for white text.
+    document.getElementById('homeFoulsBox').style.background = shade(home.color, 0.22, 1) || '#0e1b6e';
+    document.getElementById('awayFoulsBox').style.background = shade(away.color, 0.30, 0.9) || '#3a5254';
+
+    el.homeName.textContent = textFor(home, mode);
+    el.awayName.textContent = textFor(away, mode);
+    el.homeScore.textContent = home.score | 0;
+    el.awayScore.textContent = away.score | 0;
+    paintMedia(el.homeLogo, home.logo);
+    paintMedia(el.awayLogo, away.logo);
+
+    fitName(el.homeName, 640, 300);
+    fitName(el.awayName, 640, 300);
+
+    var slots = (v.timeoutSlots | 0) || 5;
+    paintTimeouts(el.homeTimeouts, home.timeouts, slots);
+    paintTimeouts(el.awayTimeouts, away.timeouts, slots);
+
+    el.homeFoulLabel.textContent = home.bonus ? 'BONUS' : 'FOULS';
+    el.awayFoulLabel.textContent = away.bonus ? 'BONUS' : 'FOULS';
+    el.homeFoulLabel.classList.toggle('bonus', !!home.bonus);
+    el.awayFoulLabel.classList.toggle('bonus', !!away.bonus);
+    el.homeFoulNum.textContent = Math.max(0, home.fouls | 0);
+    el.awayFoulNum.textContent = Math.max(0, away.fouls | 0);
+    fitFouls(el.homeFoulsRow, el.homeFoulLabel, el.homeFoulNum);
+    fitFouls(el.awayFoulsRow, el.awayFoulLabel, el.awayFoulNum);
+
+    el.homePoss.classList.toggle('on', v.possession === 'home');
+    el.awayPoss.classList.toggle('on', v.possession === 'away');
+
+    el.period.textContent = PERIOD_LABEL[v.period] || String(v.period || '').toUpperCase();
+    var gc = v.gameClock || { seconds: 0, running: false };
+    var sc = v.shotClock || { seconds: 0, running: false };
+    el.clock.textContent = fmt(gc.seconds);
+
+    // Shot clock: dashboard toggle, plus auto-hide while parked at a full 24s.
+    var scSecs = Math.max(0, sc.seconds | 0);
+    var shotOn = v.showShotClock !== false && !(scSecs >= 24 && !sc.running);
+    el.shot.classList.toggle('on', shotOn);
+    document.body.classList.toggle('shot-on', shotOn);
+    el.shot.textContent = scSecs >= 60 ? fmt(scSecs) : ':' + String(scSecs).padStart(2, '0');
+  }
+
+  if (window.nodecg && nodecg.Replicant) {
+    var rep = nodecg.Replicant('scoreboard');
+    var bb = nodecg.Replicant('bb');
+    var lastKey = '';
+
+    var draw = function () {
+      var v = rep.value;
+      if (!v) return;
+      var ps = bb.value && bb.value.playerSplash;
+      var psVisible = !!(ps && ps.visible);
+      var ltVisible = !!(bb.value && bb.value.lowerThird && bb.value.lowerThird.visible);
+      var branding = (bb.value && bb.value.branding) || { image: '', line1: 'THE', line2: 'DEN' };
+      // bb carries roster/stat traffic as well; skip redundant repaints.
+      var key = JSON.stringify(v) + '|' + psVisible + '|' + ltVisible + '|' + JSON.stringify(branding);
+      if (key === lastKey) return;
+      lastKey = key;
+      render(v);
+      paintBadge(branding);
+      document.body.classList.toggle('hidden-view', !PREVIEW && (v.view === 'splash' || psVisible));
+      document.body.classList.toggle('lt-pushed', !PREVIEW && ltVisible);
+    };
+
+    rep.on('change', draw);
+    bb.on('change', draw);
+  } else {
+    render({
+      home: { name: 'HOME', abbr: 'HOME', color: '#ffffff', logo: '', score: 0, timeouts: 5, fouls: 3, bonus: true },
+      away: { name: 'AWAY', abbr: 'AWAY', color: '#000000', logo: '', score: 0, timeouts: 4, fouls: 2, bonus: false },
+      gameClock: { seconds: 600, running: false }, shotClock: { seconds: 24, running: false },
+      period: '1st Quarter', possession: null, textMode: 'abbr', showShotClock: true,
+      timeoutSlots: 5, view: 'bar'
+    });
+    paintBadge({ image: '', line1: 'THE', line2: 'DEN' });
+  }
+
+  // Anton loads after first paint; the fouls fit is cached, so re-measure once
+  // the real metrics are available or the line can spill past the panel edge.
+  function refitFouls() {
+    el.homeFoulsRow.dataset.fit = '';
+    el.awayFoulsRow.dataset.fit = '';
+    if (lastV) render(lastV);
+  }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(refitFouls);
+
+  // Hidden/preview iframes report a zero width until shown; re-fit on the
+  // first real width so the line is never left at a stale size.
+  if (window.ResizeObserver) {
+    var lastFoulW = 0;
+    new ResizeObserver(function () {
+      var w = el.homeFoulsRow.clientWidth;
+      if (!w || w === lastFoulW) return;
+      lastFoulW = w;
+      refitFouls();
+    }).observe(el.homeFoulsRow);
+  }
+})();
+</script>
+</body>
+</html>

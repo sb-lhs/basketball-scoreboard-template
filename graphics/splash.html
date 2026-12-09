@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Basketball Matchup Splash</title>
+<style>
+  @font-face {
+    font-family: 'Anton';
+    src: url('assets/fonts/anton-400-normal.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: 'BballMont';
+    src: url('assets/fonts/montserrat-900-normal.woff2') format('woff2');
+    font-weight: 900;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: 'BballMont';
+    src: url('assets/fonts/montserrat-600-normal.woff2') format('woff2');
+    font-weight: 600;
+    font-style: normal;
+    font-display: block;
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { width:100%; height:100%; background:transparent; overflow:hidden; }
+
+  /* Reference frame is 3000x1000 like the scorebug; scaled to fit 1920x1080. */
+  :root { --scale: 1.08; }
+
+  #stage {
+    position:absolute; left:50%; bottom:0;
+    width:3000px; height:1000px;
+    transform:translateX(-50%) scale(var(--scale));
+    transform-origin:bottom center;
+    transition:opacity .35s ease;
+    opacity:0;
+    will-change:transform, opacity;
+  }
+  body.show #stage { opacity:1; }
+  body.hidden-view #stage { display:none; }
+
+  /* ======================== DIAGONAL TAKEOVER ======================== */
+  /* The seam is symmetric about the centre of the tier at (1500, 325) — the
+     same diagonal as the scorebug so both graphics read as one system.
+     Top edge band: 1570px -> 1584px; bottom edge band: 1416px -> 1430px. */
+  .bgAway, .bgHome, .bgLine { position:absolute; top:0; bottom:0; }
+  .bgAway  { z-index:0; left:1416px; right:0; }
+  .bgHome  {
+    z-index:1; left:0; width:1570px;
+    clip-path:polygon(0 0, 100% 0, 90.19% 100%, 0 100%);
+  }
+  .bgLine {
+    z-index:2; inset:0; background:#000;
+    clip-path:polygon(52.33% 0, 52.8% 0, 47.67% 100%, 47.2% 100%);
+  }
+
+  .side { position:absolute; top:0; bottom:0; z-index:3; display:flex; flex-direction:column; }
+  #homeSide { left:0; width:1350px; padding:80px 64px 60px; align-items:flex-start; justify-content:center; }
+  #awaySide { right:0; width:1350px; padding:80px 64px 60px; align-items:flex-end; justify-content:center; }
+
+  .logo { width:280px; height:280px; flex:none; display:flex; align-items:center; justify-content:center; margin-bottom:24px; }
+  .logo img, .logo video { max-width:100%; max-height:100%; object-fit:contain; display:block; filter:drop-shadow(3px 6px 9px rgba(0,0,0,.55)); }
+  .logo.empty { display:none; }
+
+  .name {
+    font-family:'Anton', 'Arial Narrow', Impact, sans-serif;
+    font-size:120px; line-height:.82; letter-spacing:2px; text-transform:uppercase;
+    color:#fff; white-space:nowrap;
+    text-shadow:0 5px 0 rgba(0,0,0,.35), 0 10px 24px rgba(0,0,0,.6);
+  }
+  #awaySide .name { text-align:right; }
+
+  .abbr {
+    font-family:'BballMont', 'Montserrat', Arial, sans-serif;
+    font-weight:900; font-size:28px; letter-spacing:8px; text-transform:uppercase;
+    color:#fff; margin-top:6px; white-space:nowrap;
+    text-shadow:0 3px 10px rgba(0,0,0,.45);
+  }
+  #awaySide .abbr { text-align:right; }
+
+  /* Optional game info line (e.g. records) — Montserrat 600, muted. */
+  .gameInfo {
+    font-family:'BballMont', 'Montserrat', Arial, sans-serif;
+    font-weight:600; font-size:18px; letter-spacing:3px; text-transform:uppercase;
+    color:#c9d1dc; margin-top:16px; white-space:nowrap;
+    text-shadow:0 2px 8px rgba(0,0,0,.35);
+  }
+  #awaySide .gameInfo { text-align:right; }
+
+  /* Centre VS chip — black square, white Anton, echoes the divider/badge. */
+  #vs {
+    position:absolute; left:50%; top:50%; transform:translate(-50%, -50%);
+    z-index:5; width:240px; height:240px; background:#000;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:8px; padding:12px;
+    box-shadow:0 12px 30px rgba(0,0,0,.7);
+  }
+  #vsText {
+    font-family:'Anton', 'Arial Narrow', Impact, sans-serif;
+    font-size:72px; line-height:.85; letter-spacing:1px;
+    color:#fff; white-space:nowrap;
+    text-shadow:0 4px 16px rgba(0,0,0,.5);
+  }
+
+  /* Optional footer — echoes scorebug bottom tier with a 4px white rule. */
+  .footer {
+    position:absolute; left:0; right:0; bottom:0; height:120px;
+    background:#000; border-top:4px solid #fff;
+    display:flex; align-items:center; justify-content:space-between;
+    padding:0 64px; z-index:4;
+  }
+  .footerAbbr {
+    font-family:'BballMont', 'Montserrat', Arial, sans-serif;
+    font-weight:900; font-size:36px; letter-spacing:6px; text-transform:uppercase;
+    color:#fff; text-shadow:0 3px 12px rgba(0,0,0,.45);
+  }
+</style>
+</head>
+<body class="hidden-view">
+<div id="stage">
+  <div class="bgAway" id="bgAway"></div>
+  <div class="bgHome" id="bgHome"></div>
+  <div class="bgLine"></div>
+
+  <div class="side" id="homeSide">
+    <div class="logo empty" id="homeLogo"></div>
+    <div class="name" id="homeName">HOME</div>
+    <div class="abbr" id="homeAbbr">HOM</div>
+    <div class="gameInfo" id="homeInfo"></div>
+  </div>
+
+  <div id="vs"><div id="vsText">VS</div></div>
+
+  <div class="side" id="awaySide">
+    <div class="logo empty" id="awayLogo"></div>
+    <div class="name" id="awayName">AWAY</div>
+    <div class="abbr" id="awayAbbr">AWY</div>
+    <div class="gameInfo" id="awayInfo"></div>
+  </div>
+
+  <div class="footer">
+    <div class="footerAbbr" id="footerHome">HOM</div>
+    <div class="footerAbbr" id="footerAway">AWY</div>
+  </div>
+</div>
+<script>
+(function () {
+  'use strict';
+
+  // Preview iframes show sample content when the splash is off air.
+  var PREVIEW = /[?&]preview=1/.test(location.search);
+
+  // --- colour math shared with scoreboard.html (keep in sync) ---
+  function hexToRgb(h) {
+    h = String(h || '').trim().replace('#', '');
+    if (!/^[0-9a-f]{6}$/i.test(h)) return null;
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+  function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    var max = Math.max(r, g, b), min = Math.min(r, g, b);
+    var h = 0, s = 0, l = (max + min) / 2;
+    if (max !== min) {
+      var d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h /= 6;
+    }
+    return [h, s, l];
+  }
+  function hslToHex(h, s, l) {
+    function hue(p, q, t) {
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    }
+    var r, g, b;
+    if (s === 0) { r = g = b = l; }
+    else {
+      var q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+      var p = 2 * l - q;
+      r = hue(p, q, h + 1 / 3); g = hue(p, q, h); b = hue(p, q, h - 1 / 3);
+    }
+    function to(v) { return Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0'); }
+    return '#' + to(r) + to(g) + to(b);
+  }
+  function shade(hex, maxL, satMul) {
+    var rgb = hexToRgb(hex);
+    if (!rgb) return null;
+    var hsl = rgbToHsl(rgb[0], rgb[1], rgb[2]);
+    return hslToHex(hsl[0], Math.min(1, hsl[1] * (satMul || 1)), Math.min(hsl[2], maxL));
+  }
+
+  function isVideoUrl(u) { return /\.(mp4|webm)(\?|$)/i.test(u || ''); }
+  function paintMedia(box, url) {
+    box.innerHTML = '';
+    if (!url) { box.classList.add('empty'); return; }
+    box.classList.remove('empty');
+    if (isVideoUrl(url)) {
+      var v = document.createElement('video');
+      v.src = url; v.autoplay = true; v.muted = true; v.loop = true; v.playsInline = true;
+      v.onerror = function () { box.classList.add('empty'); };
+      box.appendChild(v);
+      try { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
+    } else {
+      var img = document.createElement('img');
+      img.src = url;
+      img.onerror = function () { box.classList.add('empty'); };
+      box.appendChild(img);
+    }
+  }
+
+  function fitName(node, maxWidth, baseSize) {
+    var size = baseSize;
+    node.style.fontSize = size + 'px';
+    while (size > 64 && node.scrollWidth > maxWidth) {
+      size -= 4;
+      node.style.fontSize = size + 'px';
+    }
+  }
+
+  function render(v) {
+    if (!v) return;
+    document.body.classList.toggle('hidden-view', v.view !== 'splash');
+
+    var home = v.home || {}, away = v.away || {};
+
+    // Gradients: same math as scoreboard.html
+    var homeCol = shade(home.color, 0.55, 1.05) || '#8c8c8c';
+    var awayCol = shade(away.color, 0.55, 1.05) || '#000000';
+    var awayOuter = shade(away.color, 0.18, 1) || '#000000';
+
+    document.getElementById('bgHome').style.background = 'linear-gradient(90deg, #050510 0%, ' + homeCol + ' 100%)';
+    document.getElementById('bgAway').style.background = 'linear-gradient(90deg, ' + awayCol + ' 0%, ' + awayOuter + ' 100%)';
+
+    paintMedia(document.getElementById('homeLogo'), home.logo);
+    paintMedia(document.getElementById('awayLogo'), away.logo);
+
+    var homeNameEl = document.getElementById('homeName');
+    var awayNameEl = document.getElementById('awayName');
+    homeNameEl.textContent = home.name || home.abbr || 'HOME';
+    awayNameEl.textContent = away.name || away.abbr || 'AWAY';
+    fitName(homeNameEl, 1100, 120);
+    fitName(awayNameEl, 1100, 120);
+
+    document.getElementById('homeAbbr').textContent = (home.abbr || home.name || 'HOM').toUpperCase();
+    document.getElementById('awayAbbr').textContent = (away.abbr || away.name || 'AWY').toUpperCase();
+    document.getElementById('footerHome').textContent = (home.abbr || home.name || 'HOM').toUpperCase();
+    document.getElementById('footerAway').textContent = (away.abbr || away.name || 'AWY').toUpperCase();
+
+    document.getElementById('homeInfo').textContent = home.gameInfo || '';
+    document.getElementById('awayInfo').textContent = away.gameInfo || '';
+  }
+
+  var SAMPLE = {
+    view: 'splash',
+    home: { name: 'HOME TEAM', abbr: 'HOM', color: '#1a3fd0', logo: '', gameInfo: '0-0 · HOME' },
+    away: { name: 'AWAY TEAM', abbr: 'AWY', color: '#c62828', logo: '', gameInfo: '0-0 · AWAY' }
+  };
+
+  if (window.nodecg) {
+    nodecg.Replicant('scoreboard').on('change', function (v) {
+      if (PREVIEW && (!v || v.view !== 'splash')) render(SAMPLE);
+      else render(v);
+    });
+  } else {
+    render(SAMPLE);
+  }
+})();
+</script>
+</body>
+</html>

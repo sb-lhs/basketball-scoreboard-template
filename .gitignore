@@ -1,0 +1,11 @@
+.DS_Store
+*.log
+node_modules/
+
+# Live data stays in the NodeCG replicant DB - never commit it.
+data/
+*.sqlite3
+*.db
+*.csv
+rosters*
+game-log*

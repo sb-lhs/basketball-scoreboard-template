@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Basketball Lower Third</title>
+<style>
+  @font-face {
+    font-family: 'BballMont';
+    src: url('assets/fonts/montserrat-600-normal.woff2') format('woff2');
+    font-weight: 600;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: 'BballMont';
+    src: url('assets/fonts/montserrat-900-normal.woff2') format('woff2');
+    font-weight: 900;
+    font-style: normal;
+    font-display: block;
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { width:100%; height:100%; background:transparent; overflow:hidden;
+    font-family:'BballMont', 'Montserrat', Arial, sans-serif; }
+
+  #lt {
+    --accent:#1a2f7a;
+    position:absolute; left:60px; bottom:24px;
+    display:flex; flex-direction:column; align-items:flex-start;
+    opacity:0; transform:translateX(-90px);
+    transition:opacity .45s ease, transform .45s ease;
+    will-change:opacity, transform;
+    filter:drop-shadow(0 12px 22px rgba(0,0,0,.38));
+  }
+  body.on #lt { opacity:1; transform:none; }
+
+  /* Row 1: white bar + name. */
+  #nameRow { display:flex; align-items:stretch; }
+  #bar { width:36px; flex:none; background:#fff; }
+
+  .ltOutline { position:relative; z-index:0; display:inline-block; }
+  .ltOutline::before {
+    content:attr(data-text);
+    position:absolute; left:0; top:0; z-index:-1;
+    color:transparent; -webkit-text-stroke:10px #fff;
+    white-space:nowrap;
+  }
+
+  #nameWrap { padding:10px 0 8px 10px; }
+  #name {
+    font:900 104px/0.94 'BballMont', sans-serif;
+    letter-spacing:1px; text-transform:uppercase;
+    color:var(--accent);
+    white-space:nowrap; padding-right:10px;
+  }
+
+  /* Row 2: the white position band, flush with the bar's left edge.
+     Its left padding lines the text up under the name. */
+  #band { background:#fff; padding:9px 32px 11px 46px; display:none; }
+  #role {
+    font:600 30px/1 'BballMont', sans-serif;
+    letter-spacing:12px; text-transform:uppercase; color:#0e1630;
+    white-space:nowrap; display:inline-block;
+  }
+
+  /* Row 3: stat line, aligned under the name. */
+  #statWrap { margin:12px 0 0 46px; }
+  #stat {
+    font:900 38px/1 'BballMont', sans-serif;
+    letter-spacing:4px; text-transform:uppercase; color:#fff;
+    white-space:nowrap;
+  }
+  #stat::before { -webkit-text-stroke:5px #0b1220; }
+</style>
+</head>
+<body>
+<div id="lt">
+  <div id="nameRow">
+    <div id="bar"></div>
+    <div id="nameWrap"><span id="name" class="ltOutline" data-text=""></span></div>
+  </div>
+  <div id="band"><span id="role"></span></div>
+  <div id="statWrap"><span id="stat" class="ltOutline" data-text=""></span></div>
+</div>
+<script>
+(function () {
+  'use strict';
+  var PREVIEW = /[?&]preview=1/.test(location.search);
+  var lt = document.getElementById('lt');
+  var nameRow = document.getElementById('nameRow');
+  var nameEl = document.getElementById('name');
+  var roleEl = document.getElementById('role');
+  var bandEl = document.getElementById('band');
+  var statEl = document.getElementById('stat');
+  var statWrap = document.getElementById('statWrap');
+  var bb = null;
+  var hideTimer = null;
+  var generation = 0;
+  var lastKey = '';
+  var SAMPLE = {
+    visible: true, name: 'PLAYER NAME', role: 'POSITION', stat: 'STAT LINE',
+    accent: '#1a2f7a', holdSeconds: 9
+  };
+
+  function setText(el, txt) {
+    el.textContent = txt;
+    el.setAttribute('data-text', txt);
+  }
+  function clearAutoHide() {
+    generation++;
+    if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+  }
+  // Shrink long lines to fit rather than clipping the outline stroke.
+  function fitText(el, maxWidth, maxSize, minSize) {
+    var size = maxSize;
+    el.style.fontSize = size + 'px';
+    while (size > minSize && el.offsetWidth > maxWidth) {
+      size = Math.max(minSize, size - 2);
+      el.style.fontSize = size + 'px';
+    }
+  }
+  function render(v) {
+    lt.style.setProperty('--accent', v.accent || '#1a2f7a');
+    var name = String(v.name || '').trim();
+    var role = String(v.role || '').trim();
+    var stat = String(v.stat || '').trim();
+    setText(nameEl, name);
+    // 'flex' not '' — the stylesheet's display:none would win otherwise.
+    nameRow.style.display = name ? 'flex' : 'none';
+    setText(roleEl, role);
+    bandEl.style.display = role ? 'block' : 'none';
+    setText(statEl, stat);
+    statWrap.style.display = stat ? 'block' : 'none';
+    fitText(nameEl, 1760, 104, 54);
+    fitText(roleEl, 1100, 30, 18);
+    fitText(statEl, 1700, 38, 22);
+    document.body.classList.remove('on');
+    void document.body.offsetWidth; // replay the slide-in for a new lower third
+    document.body.classList.add('on');
+  }
+
+  if (window.nodecg && nodecg.Replicant) {
+    try {
+      bb = nodecg.Replicant('bb');
+      bb.on('change', function () {
+        var v = bb.value || {};
+        var cur = v.lowerThird;
+        if (!cur || !cur.visible) {
+          // Preview iframes keep a sample lower third up while the real one is off.
+          if (PREVIEW) {
+            if (lastKey !== 'sample') { clearAutoHide(); lastKey = 'sample'; render(SAMPLE); }
+            return;
+          }
+          if (lastKey !== 'off') { clearAutoHide(); lastKey = 'off'; }
+          document.body.classList.remove('on');
+          return;
+        }
+        // bb also carries roster/stat traffic; skip redundant repaints.
+        var key = JSON.stringify(cur);
+        if (key === lastKey) return;
+        clearAutoHide();
+        lastKey = key;
+        render(cur);
+        if (PREVIEW) return;
+        var secs = Math.min(60, Math.max(1, Number(cur.holdSeconds) || 9));
+        var gen = generation;
+        hideTimer = setTimeout(function () {
+          hideTimer = null;
+          if (gen !== generation || !bb || !bb.value) return;
+          var live = bb.value.lowerThird;
+          if (!live || !live.visible) return;
+          bb.value = Object.assign({}, bb.value, {
+            lowerThird: Object.assign({}, live, { visible: false })
+          });
+        }, secs * 1000);
+      });
+    } catch (e) {}
+  } else {
+    render(SAMPLE);
+  }
+})();
+</script>
+</body>
+</html>
