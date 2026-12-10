@@ -510,7 +510,7 @@ module.exports = function (nodecg) {
   if (!same(logRep.value, logInit)) logRep.value = logInit;
   if (!same(overlaysRep.value, overlaysFinal)) overlaysRep.value = overlaysFinal;
   if (!same(gameRep.value, gameFinal)) gameRep.value = gameFinal;
-  if (boardInit && boardInit.home && boardInit.away && !same(rep.value, boardInit)) rep.value = boardInit;
+  if (boardInit && boardInit.home && boardInit.away) rep.value = boardInit;
   if (splitNow && (!metaRep.value || metaRep.value.splitVersion !== SPLIT_VERSION)) {
     metaRep.value = { splitVersion: SPLIT_VERSION };
   }
