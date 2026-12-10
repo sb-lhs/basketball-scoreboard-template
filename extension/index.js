@@ -601,6 +601,12 @@ module.exports = function (nodecg) {
 
   let lastGameRunning = !!(rep.value && rep.value.gameClock && rep.value.gameClock.running);
   let lastShotRunning = !!(rep.value && rep.value.shotClock && rep.value.shotClock.running);
+  // Last game-clock value the extension saw. While a run is in flight its
+  // `seconds` stays the value the run started from, which the stop handler
+  // below uses to derive how much time the *stopping dashboard* says elapsed.
+  let prevGameClock = (rep.value && rep.value.gameClock)
+    ? { seconds: Math.max(0, rep.value.gameClock.seconds | 0), running: !!rep.value.gameClock.running, startedAt: Number(rep.value.gameClock.startedAt) || 0 }
+    : { seconds: 0, running: false, startedAt: 0 };
   // The on-court five, as last seen by the extension. A dashboard substitution
   // changes `game.lineup`; the handler below credits the old five up to now.
   let lastLineup = normaliseLineup(gameRep.value && gameRep.value.lineup);
@@ -669,6 +675,7 @@ module.exports = function (nodecg) {
       }
       lastGameRunning = gameRunningNow;
       lastShotRunning = shotRunningNow;
+      if (stamped.gameClock) prevGameClock = { ...stamped.gameClock };
       rep.value = stamped;
       return;
     }
@@ -679,9 +686,30 @@ module.exports = function (nodecg) {
       g.accrualStartedAt = Number(nv.gameClock.startedAt) || Date.now();
       gameRep.value = g;
     } else if (!running && lastGameRunning) {
-      flushPlayTime(Date.now(), false);
+      // STOP is client-authoritative: the stopping dashboard froze its
+      // displayed value into `seconds`, and the server adopts that value
+      // verbatim (nothing above rewrites it) instead of re-deriving the
+      // stopped time from the server clock. Play time is credited by the
+      // same client-side delta — the run's start value minus the frozen
+      // value — so player minutes always agree with the clock the operator
+      // stopped on, even if the operator's frame differs from the server's.
+      // The server-elapsed fallback covers writes where the frozen value
+      // cannot be a delta (e.g. the clock was also set upward in the same
+      // write, so frozen > start value). Natural expiry (checkExpiry) is
+      // server-initiated and keeps the server elapsed path.
+      const frozen = Math.max(0, (nv.gameClock && nv.gameClock.seconds) | 0);
+      const base = Math.max(0, prevGameClock.seconds | 0);
+      const accrualStart = Math.max(0, Number(gameRep.value && gameRep.value.accrualStartedAt) || 0);
+      if (accrualStart && frozen <= base) {
+        flushPlayTime(accrualStart + (base - frozen) * 1000, false);
+      } else {
+        flushPlayTime(Date.now(), false);
+      }
     }
     lastGameRunning = running;
+    if (nv.gameClock) {
+      prevGameClock = { seconds: Math.max(0, nv.gameClock.seconds | 0), running: !!nv.gameClock.running, startedAt: Number(nv.gameClock.startedAt) || 0 };
+    }
 
     const key = JSON.stringify(nv.gameClock) + '|' + JSON.stringify(nv.shotClock);
     if (key !== lastClockKey) {

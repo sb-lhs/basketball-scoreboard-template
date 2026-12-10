@@ -258,8 +258,12 @@ writes only when a clock starts, stops, is set, or reaches zero. The extension
 stamps `startedAt` with server time when a clock starts, so a dashboard whose
 own clock is skewed cannot put the start instant in the wrong frame (which
 would leave other clocks static at the start value and make STOP jump back).
-Stopping freezes the current value into `seconds`, so every dashboard and OBS
-source shows the same stopped time. Clients measure a one-round-trip offset
+Stopping is client-authoritative: the dashboard that presses STOP freezes
+its displayed value into `seconds`, the extension adopts that value verbatim
+(no server-side re-derivation), and player play time is credited by the
+client's delta (run start value minus frozen value) so minutes always agree
+with the clock the operator stopped on. Every dashboard and OBS source then
+shows the same stopped time. Clients measure a one-round-trip offset
 (`bb:time`, error-first ack) so a machine with a skewed clock still tracks the
 server.
 

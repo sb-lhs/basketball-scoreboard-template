@@ -1839,8 +1839,11 @@
   $('gameToggle').addEventListener('click', function () {
     commitBoard(function (n) {
       if (n.gameClock.running) {
-        // Freeze the interpolated value so every dashboard shows the same
-        // stopped time. `seconds` is authoritative when stopped.
+        // Freeze this dashboard's displayed (interpolated) value. On stop
+        // the client is authoritative: the extension adopts this frozen
+        // `seconds` verbatim and derives play time from it, rather than
+        // correcting the stopped time to the server clock. `seconds` is
+        // authoritative whenever the clock is stopped.
         n.gameClock = { seconds: BB.clockSeconds(n.gameClock), running: false, startedAt: 0 };
       } else if (n.gameClock.seconds > 0) {
         n.gameClock = { seconds: n.gameClock.seconds | 0, running: true, startedAt: BB.serverNow() };
