@@ -1,0 +1,68 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "version": { "type": "integer" },
+    "teams": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/definitions/team" }
+    },
+    "activeHome": { "type": "string" },
+    "activeAway": { "type": "string" },
+    "finalized": { "type": "boolean" },
+    "seeded": { "type": "boolean" },
+    "home": { "type": "array" },
+    "opponents": { "type": "object" },
+    "activeOpponent": { "type": "string" }
+  },
+  "definitions": {
+    "team": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "abbr": { "type": "string" },
+        "color": { "type": "string" },
+        "logo": { "type": "string" },
+        "home": { "type": "boolean" },
+        "gender": { "type": "string" },
+        "startingFive": {
+          "type": "array",
+          "items": { "type": "string" },
+          "maxItems": 5
+        },
+        "players": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/player" }
+        }
+      },
+      "required": ["id", "name", "abbr", "color", "logo", "home", "players"]
+    },
+    "player": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "number": { "type": "string" },
+        "position": { "type": "string" },
+        "photo": { "type": "string" },
+        "points": { "type": "integer", "minimum": 0 },
+        "rebounds": { "type": "integer", "minimum": 0 },
+        "assists": { "type": "integer", "minimum": 0 },
+        "fouls": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "season": {
+          "type": "object",
+          "properties": {
+            "games": { "type": "integer", "minimum": 0 },
+            "points": { "type": "integer", "minimum": 0 },
+            "rebounds": { "type": "integer", "minimum": 0 },
+            "assists": { "type": "integer", "minimum": 0 },
+            "seconds": { "type": "integer", "minimum": 0 }
+          },
+          "required": ["games", "points", "rebounds", "assists"]
+        }
+      },
+      "required": ["id", "name", "number", "position", "photo", "points", "rebounds", "assists", "fouls", "season"]
+    }
+  }
+}

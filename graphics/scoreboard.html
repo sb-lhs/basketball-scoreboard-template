@@ -392,6 +392,35 @@
     el.badge2.textContent = b.line2 || '';
   }
 
+  // Clocks are authoritative in the replicant but tick locally between state
+  // changes, so a running clock needs no server write or broadcast. The
+  // offset measured below keeps a skewed machine on the server's clock.
+  var clockOffset = 0;
+  function serverNow() { return Date.now() - clockOffset; }
+
+  function clockSeconds(c) {
+    if (!c) return 0;
+    var base = Math.max(0, c.seconds | 0);
+    if (!c.running) return base;
+    var startedAt = Number(c.startedAt) || 0;
+    if (!startedAt) return base;
+    return Math.max(0, base - Math.max(0, Math.floor((serverNow() - startedAt) / 1000)));
+  }
+
+  function paintClocks(v) {
+    if (!v) return;
+    var gc = v.gameClock || { seconds: 0, running: false };
+    var sc = v.shotClock || { seconds: 0, running: false };
+    el.clock.textContent = fmt(clockSeconds(gc));
+
+    // Shot clock: dashboard toggle, plus auto-hide while parked at a full 24s.
+    var scSecs = Math.max(0, clockSeconds(sc));
+    var shotOn = v.showShotClock !== false && !(scSecs >= 24 && !sc.running);
+    el.shot.classList.toggle('on', shotOn);
+    document.body.classList.toggle('shot-on', shotOn);
+    el.shot.textContent = scSecs >= 60 ? fmt(scSecs) : ':' + String(scSecs).padStart(2, '0');
+  }
+
   function render(v) {
     if (!v) return;
     lastV = v;
@@ -437,31 +466,29 @@
     el.awayPoss.classList.toggle('on', v.possession === 'away');
 
     el.period.textContent = PERIOD_LABEL[v.period] || String(v.period || '').toUpperCase();
-    var gc = v.gameClock || { seconds: 0, running: false };
-    var sc = v.shotClock || { seconds: 0, running: false };
-    el.clock.textContent = fmt(gc.seconds);
-
-    // Shot clock: dashboard toggle, plus auto-hide while parked at a full 24s.
-    var scSecs = Math.max(0, sc.seconds | 0);
-    var shotOn = v.showShotClock !== false && !(scSecs >= 24 && !sc.running);
-    el.shot.classList.toggle('on', shotOn);
-    document.body.classList.toggle('shot-on', shotOn);
-    el.shot.textContent = scSecs >= 60 ? fmt(scSecs) : ':' + String(scSecs).padStart(2, '0');
+    paintClocks(v);
   }
 
   if (window.nodecg && nodecg.Replicant) {
     var rep = nodecg.Replicant('scoreboard');
-    var bb = nodecg.Replicant('bb');
+    var overlays = nodecg.Replicant('overlays');
     var lastKey = '';
+
+    if (nodecg.sendMessage) {
+      nodecg.sendMessage('bb:time', function (t) {
+        if (typeof t === 'number' && isFinite(t)) clockOffset = Date.now() - t;
+      });
+    }
 
     var draw = function () {
       var v = rep.value;
       if (!v) return;
-      var ps = bb.value && bb.value.playerSplash;
+      var ov = overlays.value;
+      var ps = ov && ov.playerSplash;
       var psVisible = !!(ps && ps.visible);
-      var ltVisible = !!(bb.value && bb.value.lowerThird && bb.value.lowerThird.visible);
-      var branding = (bb.value && bb.value.branding) || { image: '', line1: 'THE', line2: 'DEN' };
-      // bb carries roster/stat traffic as well; skip redundant repaints.
+      var ltVisible = !!(ov && ov.lowerThird && ov.lowerThird.visible);
+      var branding = (ov && ov.branding) || { image: '', line1: 'THE', line2: 'DEN' };
+      // Skip redundant repaints when only unrelated overlay traffic changes.
       var key = JSON.stringify(v) + '|' + psVisible + '|' + ltVisible + '|' + JSON.stringify(branding);
       if (key === lastKey) return;
       lastKey = key;
@@ -472,7 +499,14 @@
     };
 
     rep.on('change', draw);
-    bb.on('change', draw);
+    overlays.on('change', draw);
+
+    // Ticks the displayed clocks only; no replicant traffic while running.
+    setInterval(function () {
+      var v = lastV;
+      if (!v) return;
+      if ((v.gameClock && v.gameClock.running) || (v.shotClock && v.shotClock.running)) paintClocks(v);
+    }, 250);
   } else {
     render({
       home: { name: 'HOME', abbr: 'HOME', color: '#ffffff', logo: '', score: 0, timeouts: 5, fouls: 3, bonus: true },

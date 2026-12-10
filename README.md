@@ -39,7 +39,9 @@ the **✕** on the card to close it. It shows a live, scaled-down `output.html`
 (the exact composite OBS renders) at 320×180. The card overlays the board
 instead of pushing it up, so rosters keep their full height. The open/closed
 state is remembered in `localStorage` (`bb.previewOpen.v1`) and defaults to
-open.
+closed. It is an `output.html` page, so opening it starts five extra graphic
+iframes; the toggle is there when you want a program check, not as a permanent
+cost.
 
 ### Library — Graphics tab
 The Library has a **GRAPHICS** tab with two sections:
@@ -235,14 +237,32 @@ Extension code, replicants and schemas load at NodeCG start. After changing
 sudo systemctl restart nodecg.service
 ```
 
-The bundle keeps **two replicants**: `scoreboard` holds the hot state (scores,
-fouls, clocks, view — written every second while a clock runs), and `bb` holds
-everything else (roster, season stats, game log, splash defaults, flyout,
-lower third and player splash). One `bb` write updates those sections
-atomically.
-On upgrade from the seven-replicant layout, the extension copies the old
-replicant values into `bb` once at boot; the old SQLite rows are left in place
-for rollback and are never written again.
+The bundle keeps **five replicants**, sized so a change only travels to the
+pages that render it:
+
+| Replicant | Holds | Main consumers |
+| --- | --- | --- |
+| `scoreboard` | Scores, fouls, timeouts, clocks, period, view | Scorebug, matchup splash |
+| `game` | On-court five, play time, accrual anchor (dashboard only) | Game-day board, Library |
+| `roster` | Teams, players, season totals, starting fives | Game-day board, Library |
+| `gameLog` | Final game rows | Library |
+| `overlays` | Splash config, flyout, lower third, player splash, branding | Overlays, scorebug badge |
+
+Logos and photos are stored as `/media/file/...` URLs by the media-library
+bundle, never inline base64. A score tap is therefore a few hundred bytes
+instead of a few hundred kilobytes.
+
+Clock state is `{seconds, running, startedAt}`. While a clock runs, dashboards
+and graphics interpolate the display locally from the server-side `startedAt`;
+the extension writes only when a clock starts, stops, is set, or reaches zero.
+Stopping freezes the current value into `seconds`, so every dashboard and OBS
+source shows the same stopped time. Clients measure a one-round-trip offset
+(`bb:time`) so a machine with a skewed clock still tracks the server.
+
+On upgrade from the merged `bb` layout, the extension copies the old sections
+into the new replicants once at boot (tracked by `meta.splitVersion`), then
+clears `bb`. The old SQLite row is left empty for rollback and is never
+written again.
 
 Dashboard and graphics files (`dashboard/`, `graphics/`) are hot-reloaded and
 only need a browser refresh. `package.json` changes need the same restart as

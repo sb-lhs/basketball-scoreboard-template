@@ -1,5 +1,9 @@
 'use strict';
 
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
 const PERIODS = [
   '1st Quarter',
   '2nd Quarter',
@@ -16,6 +20,17 @@ const PERIODS = [
 const FOUL_RESET_PERIODS = new Set(['2nd Quarter', '3rd Quarter', '4th Quarter']);
 
 const SPLASH_BG = '/media/file/Basketball/Backgrounds/clean-plate.png';
+
+// Bumped when the replicant layout changes. 2 = scoreboard/game, roster,
+// gameLog and overlays are separate replicants (the old merged `bb` was split
+// so a flyout press no longer rebroadcasts the whole roster).
+const SPLIT_VERSION = 2;
+
+// The media-library bundle serves /media/file/... from this directory.
+const MEDIA_UPLOADS = path.join(__dirname, '..', '..', 'media-library', 'assets', 'uploads');
+const LOGO_FOLDER = 'Basketball/Logos';
+
+const CLOCK_KEYS = ['gameClock', 'shotClock'];
 
 function newId(prefix) {
   return prefix + Date.now().toString(36) + Math.floor(Math.random() * 46656).toString(36);
@@ -130,40 +145,6 @@ function normaliseRoster(v) {
   return seedRoster();
 }
 
-// Build the merged `bb` default: fresh installs and pre-merge installs both
-// funnel through the boot-time normalisation below (which also imports the
-// old standalone replicants on first boot after this change).
-function defaultState() {
-  return {
-    roster: seedRoster(),
-    splashConfig: { background: SPLASH_BG, accent: '#1a3fd0', holdSeconds: 9 },
-    gameLog: { games: [] },
-    flyout: {
-      visible: false, mode: 'card', kicker: '', title: '', sub: '',
-      side: 'center', accent: '', autoHideAfter: 0, token: ''
-    },
-    lowerThird: { visible: false, name: '', role: '', stat: '', accent: '', holdSeconds: 9 },
-    branding: { image: '', line1: 'THE', line2: 'DEN' },
-    playerSplash: {
-      visible: false,
-      team: 'home',
-      playerId: '',
-      name: '',
-      number: '',
-      position: '',
-      points: 0,
-      rebounds: 0,
-      assists: 0,
-      photo: '',
-      logo: '',
-      background: SPLASH_BG,
-      accent: '#1a3fd0',
-      holdSeconds: 9
-    },
-    legacyImported: false
-  };
-}
-
 // ---- lineup / playing-time normalisation ---------------------------------
 function playerNumber(p) {
   const n = parseInt(String((p && p.number) || '').replace(/[^0-9]/g, ''), 10);
@@ -206,54 +187,109 @@ function isFreshGame(b) {
     !!b.gameClock && (b.gameClock.seconds | 0) === 600 && !b.gameClock.running;
 }
 
-function normaliseBoard(v, roster) {
-  const board = v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : null;
-  if (!board || !board.home || !board.away) return board;
-
-  // Minutes: keep every earned second, discard junk keys/values.
-  const rawPt = board.playTime && typeof board.playTime === 'object' ? board.playTime : {};
-  const playTime = { home: {}, away: {} };
+function normaliseLineup(v) {
+  const out = { home: [], away: [] };
   for (const side of ['home', 'away']) {
-    const src = rawPt[side] && typeof rawPt[side] === 'object' ? rawPt[side] : {};
+    const arr = v && Array.isArray(v[side]) ? v[side] : [];
+    const seen = new Set();
+    for (const id of arr) {
+      if (typeof id === 'string' && id && !seen.has(id) && out[side].length < 5) {
+        seen.add(id);
+        out[side].push(id);
+      }
+    }
+  }
+  return out;
+}
+
+function normalisePlayTime(v) {
+  const out = { home: {}, away: {} };
+  for (const side of ['home', 'away']) {
+    const src = v && v[side] && typeof v[side] === 'object' ? v[side] : {};
     for (const id of Object.keys(src)) {
       const secs = src[id];
       if (typeof id === 'string' && id && Number.isFinite(secs)) {
-        playTime[side][id] = Math.max(0, Math.floor(secs));
+        out[side][id] = Math.max(0, Math.floor(secs));
       }
     }
   }
-  board.playTime = playTime;
+  return out;
+}
 
-  // Lineup: dedupe and cap at five. If the field is missing entirely, only
-  // fill it on a fresh game; otherwise leave it empty for the operator to set.
-  const rawLineup = board.lineup && typeof board.lineup === 'object' ? board.lineup : null;
-  const lineup = { home: [], away: [] };
-  for (const side of ['home', 'away']) {
-    const arr = rawLineup && Array.isArray(rawLineup[side]) ? rawLineup[side] : [];
-    const seen = new Set();
-    for (const id of arr) {
-      if (typeof id === 'string' && id && !seen.has(id) && lineup[side].length < 5) {
-        seen.add(id);
-        lineup[side].push(id);
-      }
-    }
-  }
-  if (rawLineup) {
-    board.lineup = lineup;
-  } else if (isFreshGame(board)) {
-    board.lineup = { home: sideStarters(roster, 'home'), away: sideStarters(roster, 'away') };
-  } else {
-    board.lineup = { home: [], away: [] };
-  }
-  return board;
+// ---- clocks --------------------------------------------------------------
+// `seconds` is the authoritative value. While `running`, clients (and the
+// extension) derive the display from `startedAt`, so no per-second replicant
+// write is needed. When stopped, `seconds` is exactly what every dashboard
+// shows and what gets written next.
+function clockSeconds(c) {
+  if (!c) return 0;
+  const base = Math.max(0, c.seconds | 0);
+  if (!c.running) return base;
+  const startedAt = Number(c.startedAt) || 0;
+  if (!startedAt) return base;
+  const elapsed = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+  return Math.max(0, base - elapsed);
+}
+
+function normaliseClock(c) {
+  const seconds = Math.max(0, (c && c.seconds) | 0);
+  const running = !!(c && c.running) && seconds > 0;
+  let startedAt = running ? (Number(c && c.startedAt) || 0) : 0;
+  if (running && !startedAt) startedAt = Date.now();
+  return { seconds, running, startedAt };
+}
+
+function defaultFlyout() {
+  return {
+    visible: false, mode: 'card', kicker: '', title: '', sub: '',
+    side: 'center', accent: '', autoHideAfter: 0, token: ''
+  };
+}
+
+function defaultLowerThird() {
+  return { visible: false, name: '', role: '', stat: '', accent: '', holdSeconds: 9 };
+}
+
+function defaultPlayerSplash() {
+  return {
+    visible: false,
+    team: 'home',
+    playerId: '',
+    name: '',
+    number: '',
+    position: '',
+    points: 0,
+    rebounds: 0,
+    assists: 0,
+    photo: '',
+    logo: '',
+    background: SPLASH_BG,
+    accent: '#1a3fd0',
+    holdSeconds: 9
+  };
+}
+
+function defaultOverlays() {
+  return {
+    splashConfig: { background: SPLASH_BG, accent: '#1a3fd0', holdSeconds: 9 },
+    flyout: defaultFlyout(),
+    lowerThird: defaultLowerThird(),
+    branding: { image: '', line1: 'THE', line2: 'DEN' },
+    playerSplash: defaultPlayerSplash()
+  };
+}
+
+function defaultGame() {
+  return { lineup: { home: [], away: [] }, playTime: { home: {}, away: {} }, accrualStartedAt: 0 };
 }
 
 module.exports = function (nodecg) {
+  // ---- replicants ----------------------------------------------------------
   const rep = nodecg.Replicant('scoreboard', { defaultValue: {
     home: { name: 'HOME', abbr: 'HOME', color: '#ffffff', logo: '', score: 0, timeouts: 5, fouls: 0, bonus: false },
     away: { name: 'AWAY', abbr: 'AWAY', color: '#000000', logo: '', score: 0, timeouts: 5, fouls: 0, bonus: false },
-    gameClock: { seconds: 600, running: false },
-    shotClock: { seconds: 24, running: false },
+    gameClock: { seconds: 600, running: false, startedAt: 0 },
+    shotClock: { seconds: 24, running: false, startedAt: 0 },
     period: '1st Quarter',
     possession: null,
     possessionArrow: null,
@@ -263,167 +299,387 @@ module.exports = function (nodecg) {
     view: 'bar'
   } });
 
-  const bb = nodecg.Replicant('bb', { defaultValue: defaultState() });
+  const gameRep = nodecg.Replicant('game', { defaultValue: defaultGame() });
+  const rosterRep = nodecg.Replicant('roster', { defaultValue: seedRoster() });
+  const logRep = nodecg.Replicant('gameLog', { defaultValue: { games: [] } });
+  const overlaysRep = nodecg.Replicant('overlays', { defaultValue: defaultOverlays() });
+  const metaRep = nodecg.Replicant('meta', { defaultValue: { splitVersion: 0 } });
 
-  // ---- one-time import of the pre-merge standalone replicants -------------
-  // Rollback-friendly: the old SQLite rows are never modified or deleted.
-  const copy = function (v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); };
-  const legacy = function (name) {
-    try { const r = nodecg.Replicant(name); return copy(r.value); } catch (e) { return undefined; }
-  };
+  // Legacy merged replicant. Read once for the split migration; no client
+  // subscribes to it any more, so it never travels over the wire.
+  const legacyBbRep = nodecg.Replicant('bb');
 
-  const cur = copy(bb.value) || {};
-  let rosterInit = cur.roster;
-  let splashInit = cur.splashConfig;
-  let logInit = cur.gameLog;
-  let flInit = cur.flyout;
-  let ltInit = cur.lowerThird;
-  let psInit = cur.playerSplash;
-  let brandInit = cur.branding;
+  const copy = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-  if (cur.legacyImported !== true) {
-    const lr = legacy('roster');       if (lr) rosterInit = lr;
-    const ls = legacy('splashConfig'); if (ls) splashInit = ls;
-    const lg = legacy('gameLog');      if (lg) logInit = lg;
-    const lf = legacy('flyout');       if (lf) flInit = lf;
-    const lp = legacy('playerSplash'); if (lp) psInit = lp;
+  // ---- turn inline base64 images into media-library URLs -------------------
+  // Older roster edits stored uploads as `data:` URIs, which made the roster
+  // (and every replicant broadcast) hundreds of kilobytes. This writes each
+  // distinct image once and replaces the value with /media/file/...
+  function dataUriToFile(value, folder, stem) {
+    if (typeof value !== 'string' || value.indexOf('data:') !== 0) return '';
+    const m = /^data:(image\/[a-z0-9.+-]+);base64,([a-z0-9+/=\s]+)$/i.exec(value);
+    if (!m) return '';
+    const mime = m[1].toLowerCase();
+    const ext = mime === 'image/jpeg' ? 'jpg'
+      : mime === 'image/svg+xml' ? 'svg'
+        : mime === 'image/webp' ? 'webp'
+          : mime === 'image/gif' ? 'gif'
+            : 'png';
+    const buf = Buffer.from(m[2], 'base64');
+    if (!buf.length) return '';
+    const hash = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 12);
+    const parts = String(folder || LOGO_FOLDER).split('/').filter(Boolean);
+    const name = `${stem || 'image'}-${hash}.${ext}`;
+    const dir = path.join(MEDIA_UPLOADS, ...parts);
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      const full = path.join(dir, name);
+      if (!fs.existsSync(full)) fs.writeFileSync(full, buf);
+    } catch (e) {
+      nodecg.log.warn('basketball-scoreboard: could not store inline image:', e.message);
+      return '';
+    }
+    const rel = parts.map(encodeURIComponent).join('/');
+    return '/media/file/' + rel + '/' + encodeURIComponent(name);
   }
 
-  const FLYOUT_DEFAULT = {
-    visible: false, mode: 'card', kicker: '', title: '', sub: '',
-    side: 'center', accent: '', autoHideAfter: 0, token: ''
-  };
-  const FLYOUT_MODES = ['card', 'oneLine', 'center'];
-  const FLYOUT_SIDES = ['home', 'away', 'center'];
-  const LOWERTHIRD_DEFAULT = { visible: false, name: '', role: '', stat: '', accent: '', holdSeconds: 9 };
-  const BRANDING_DEFAULT = { image: '', line1: 'THE', line2: 'DEN' };
-  const PLAYERSPLASH_DEFAULT = defaultState().playerSplash;
+  function mediaUrl(value, folder, stem) {
+    if (typeof value !== 'string' || value.indexOf('data:') !== 0) return value;
+    return dataUriToFile(value, folder, stem) || value;
+  }
 
-  rosterInit = normaliseRoster(rosterInit || seedRoster());
-  splashInit = Object.assign({}, { background: SPLASH_BG, accent: '#1a3fd0', holdSeconds: 9 }, splashInit || {});
+  function cleanRosterMedia(roster) {
+    let changed = false;
+    if (!roster || !roster.teams) return { roster, changed };
+    const next = copy(roster);
+    for (const id of Object.keys(next.teams)) {
+      const team = next.teams[id];
+      if (!team) continue;
+      const logo = mediaUrl(team.logo, LOGO_FOLDER, 'team-' + id);
+      if (logo !== team.logo) { team.logo = logo; changed = true; }
+      for (const p of (team.players || [])) {
+        const photo = mediaUrl(p.photo, LOGO_FOLDER, 'player-' + p.id);
+        if (photo !== p.photo) { p.photo = photo; changed = true; }
+      }
+    }
+    return { roster: next, changed };
+  }
+
+  function cleanBoardMedia(board) {
+    let changed = false;
+    if (!board || !board.home || !board.away) return { board, changed };
+    const next = copy(board);
+    for (const side of ['home', 'away']) {
+      const logo = mediaUrl(next[side].logo, LOGO_FOLDER, side + '-logo');
+      if (logo !== next[side].logo) { next[side].logo = logo; changed = true; }
+    }
+    return { board: next, changed };
+  }
+
+  function cleanOverlayMedia(overlays) {
+    let changed = false;
+    const next = copy(overlays) || defaultOverlays();
+    if (next.playerSplash) {
+      const logo = mediaUrl(next.playerSplash.logo, LOGO_FOLDER, 'playersplash-logo');
+      if (logo !== next.playerSplash.logo) { next.playerSplash.logo = logo; changed = true; }
+      const photo = mediaUrl(next.playerSplash.photo, LOGO_FOLDER, 'playersplash-photo');
+      if (photo !== next.playerSplash.photo) { next.playerSplash.photo = photo; changed = true; }
+    }
+    if (next.branding) {
+      const image = mediaUrl(next.branding.image, LOGO_FOLDER, 'branding');
+      if (image !== next.branding.image) { next.branding.image = image; changed = true; }
+    }
+    if (next.splashConfig) {
+      const bg = mediaUrl(next.splashConfig.background, 'Basketball/Backgrounds', 'splash');
+      if (bg !== next.splashConfig.background) { next.splashConfig.background = bg; changed = true; }
+    }
+    return { overlays: next, changed };
+  }
+
+  // ---- boot: migrate the merged `bb` into the split replicants ------------
+  const oldBoard = copy(rep.value) || {};
+  const oldBb = copy(legacyBbRep.value) || {};
+  const splitNow = (Number(metaRep.value && metaRep.value.splitVersion) || 0) < SPLIT_VERSION;
+
+  let rosterInit;
+  let logInit;
+  let overlaysInit;
+  let gameInit;
+
+  if (splitNow) {
+    rosterInit = oldBb.roster || copy(rosterRep.value) || seedRoster();
+    logInit = oldBb.gameLog || copy(logRep.value) || { games: [] };
+    overlaysInit = {
+      splashConfig: oldBb.splashConfig,
+      flyout: oldBb.flyout,
+      lowerThird: oldBb.lowerThird,
+      branding: oldBb.branding,
+      playerSplash: oldBb.playerSplash
+    };
+    gameInit = {
+      lineup: oldBoard.lineup || (oldBb.roster && oldBb.roster.lineup) || { home: [], away: [] },
+      playTime: oldBoard.playTime || (oldBb.roster && oldBb.roster.playTime) || { home: {}, away: {} },
+      accrualStartedAt: 0
+    };
+  } else {
+    rosterInit = copy(rosterRep.value) || seedRoster();
+    logInit = copy(logRep.value) || { games: [] };
+    overlaysInit = copy(overlaysRep.value) || defaultOverlays();
+    gameInit = copy(gameRep.value) || defaultGame();
+  }
+
+  rosterInit = normaliseRoster(rosterInit);
+  logInit = { games: Array.isArray(logInit && logInit.games) ? logInit.games : [] };
+
+  const defaults = defaultOverlays();
+  const splashInit = Object.assign({}, defaults.splashConfig, overlaysInit.splashConfig || {});
   if (!splashInit.background) splashInit.background = SPLASH_BG;
   splashInit.holdSeconds = Math.min(60, Math.max(1, (splashInit.holdSeconds | 0) || 9));
-  logInit = { games: Array.isArray(logInit && logInit.games) ? logInit.games : [] };
-  flInit = Object.assign({}, FLYOUT_DEFAULT, flInit || {});
+
+  const flInit = Object.assign({}, defaults.flyout, overlaysInit.flyout || {});
   flInit.visible = !!flInit.visible;
-  flInit.mode = FLYOUT_MODES.indexOf(flInit.mode) >= 0 ? flInit.mode : 'card';
-  flInit.side = FLYOUT_SIDES.indexOf(flInit.side) >= 0 ? flInit.side : 'center';
+  flInit.mode = ['card', 'oneLine', 'center'].indexOf(flInit.mode) >= 0 ? flInit.mode : 'card';
+  flInit.side = ['home', 'away', 'center'].indexOf(flInit.side) >= 0 ? flInit.side : 'center';
   flInit.kicker = String(flInit.kicker || '');
   flInit.title = String(flInit.title || '');
   flInit.sub = String(flInit.sub || '');
   flInit.accent = String(flInit.accent || '').slice(0, 32);
   flInit.autoHideAfter = Math.min(60000, Math.max(0, flInit.autoHideAfter | 0));
   flInit.token = String(flInit.token || '');
-  ltInit = Object.assign({}, LOWERTHIRD_DEFAULT, ltInit || {});
+
+  const ltInit = Object.assign({}, defaults.lowerThird, overlaysInit.lowerThird || {});
   ltInit.visible = !!ltInit.visible;
   ltInit.holdSeconds = Math.min(60, Math.max(1, (ltInit.holdSeconds | 0) || 9));
-  psInit = Object.assign({}, PLAYERSPLASH_DEFAULT, psInit || {});
-  psInit.visible = !!psInit.visible;
-  psInit.holdSeconds = Math.min(60, Math.max(1, (psInit.holdSeconds | 0) || 9));
-  brandInit = Object.assign({}, BRANDING_DEFAULT, brandInit || {});
+
+  const brandInit = Object.assign({}, defaults.branding, overlaysInit.branding || {});
   brandInit.image = String(brandInit.image || '');
   brandInit.line1 = String(brandInit.line1 || '').slice(0, 40);
   brandInit.line2 = String(brandInit.line2 || '').slice(0, 40);
 
-  const initial = {
-    roster: rosterInit,
+  const psInit = Object.assign({}, defaults.playerSplash, overlaysInit.playerSplash || {});
+  psInit.visible = !!psInit.visible;
+  psInit.holdSeconds = Math.min(60, Math.max(1, (psInit.holdSeconds | 0) || 9));
+
+  const overlaysFinal = {
     splashConfig: splashInit,
-    gameLog: logInit,
     flyout: flInit,
     lowerThird: ltInit,
     branding: brandInit,
-    playerSplash: psInit,
-    legacyImported: true
+    playerSplash: psInit
   };
-  if (JSON.stringify(bb.value) !== JSON.stringify(initial)) bb.value = initial;
 
-  // ---- scorebug display settings (added after v2.2, so normalise on boot) --
-  // These fields are optional in the schema, which keeps the live persisted
-  // replicant valid across the upgrade; defaults are filled in here instead.
-  const boardInit = normaliseBoard(copy(rep.value), rosterInit);
+  // ---- scoreboard normalisation -------------------------------------------
+  const boardInit = copy(oldBoard);
   if (boardInit && boardInit.home && boardInit.away) {
     boardInit.textMode = boardInit.textMode === 'name' ? 'name' : 'abbr';
     boardInit.showShotClock = boardInit.showShotClock !== false;
     const slots = boardInit.timeoutSlots | 0;
     boardInit.timeoutSlots = Math.min(7, Math.max(1, slots || 5));
-    if (JSON.stringify(rep.value) !== JSON.stringify(boardInit)) rep.value = boardInit;
+    for (const key of CLOCK_KEYS) {
+      let c = normaliseClock(boardInit[key]);
+      if (c.running) {
+        // The server may have been down mid-clock; keep the remaining time
+        // and rebase so connected clients agree on the new start instant.
+        const remaining = clockSeconds(c);
+        c = remaining > 0
+          ? { seconds: remaining, running: true, startedAt: Date.now() }
+          : { seconds: 0, running: false, startedAt: 0 };
+      }
+      boardInit[key] = c;
+    }
+    delete boardInit.lineup;
+    delete boardInit.playTime;
   }
 
-  // ---- clocks --------------------------------------------------------------
-  // The timer only exists while a clock is actually running, so an idle
-  // NodeCG does no per-second work. Each game-clock tick also credits one
-  // second to every player currently on the floor.
+  // ---- game normalisation --------------------------------------------------
+  const gameFinal = {
+    lineup: normaliseLineup((splitNow ? gameInit.lineup : gameInit.lineup)),
+    playTime: normalisePlayTime(gameInit.playTime),
+    accrualStartedAt: Math.max(0, Number(gameInit.accrualStartedAt) || 0)
+  };
+  if (splitNow && !oldBoard.lineup && isFreshGame(boardInit)) {
+    gameFinal.lineup = {
+      home: sideStarters(rosterInit, 'home'),
+      away: sideStarters(rosterInit, 'away')
+    };
+  }
+
+  // ---- write the normalised values ----------------------------------------
+  if (!same(rosterRep.value, rosterInit)) rosterRep.value = rosterInit;
+  if (!same(logRep.value, logInit)) logRep.value = logInit;
+  if (!same(overlaysRep.value, overlaysFinal)) overlaysRep.value = overlaysFinal;
+  if (!same(gameRep.value, gameFinal)) gameRep.value = gameFinal;
+  if (boardInit && boardInit.home && boardInit.away && !same(rep.value, boardInit)) rep.value = boardInit;
+  if (splitNow && (!metaRep.value || metaRep.value.splitVersion !== SPLIT_VERSION)) {
+    metaRep.value = { splitVersion: SPLIT_VERSION };
+  }
+
+  // ---- one-time inline-image cleanup (runs after the split) ---------------
+  {
+    const rb = cleanRosterMedia(rosterRep.value);
+    if (rb.changed) rosterRep.value = rb.roster;
+    const bd = cleanBoardMedia(rep.value);
+    if (bd.changed) rep.value = bd.board;
+    const ov = cleanOverlayMedia(overlaysRep.value);
+    if (ov.changed) overlaysRep.value = ov.overlays;
+  }
+
+  // The merged `bb` replicant is dead weight after the split. Nothing
+  // subscribes to it any more, but clearing it also flushes the old payload
+  // from the database instead of keeping hundreds of kilobytes around.
+  if (splitNow && legacyBbRep.value) {
+    try { legacyBbRep.value = {}; } catch (e) {
+      nodecg.log.warn('basketball-scoreboard: could not clear legacy bb:', e.message);
+    }
+  }
+
+  // ---- clocks: no per-second writes ---------------------------------------
+  // A single timeout per clock stops it at 00:00. Clients interpolate from
+  // `seconds` + `startedAt` between state changes.
   let clockTimer = null;
 
-  function clocksActive() {
+  function scheduleClockTimer() {
+    if (clockTimer) { clearTimeout(clockTimer); clockTimer = null; }
     const v = rep.value;
-    if (!v) return false;
-    const g = v.gameClock || {};
-    const s = v.shotClock || {};
-    return (!!g.running && (g.seconds | 0) > 0) || (!!s.running && (s.seconds | 0) > 0);
+    if (!v) return;
+    let wait = Infinity;
+    for (const key of CLOCK_KEYS) {
+      const c = v[key];
+      if (c && c.running) wait = Math.min(wait, clockSeconds(c) * 1000 + 25);
+    }
+    if (!Number.isFinite(wait)) return;
+    clockTimer = setTimeout(onClockExpired, Math.max(0, wait));
   }
 
-  function accruePlayTime(v) {
-    if (!v.playTime || typeof v.playTime !== 'object') v.playTime = { home: {}, away: {} };
-    if (!v.lineup || typeof v.lineup !== 'object') return;
+  function onClockExpired() {
+    clockTimer = null;
+    const v = rep.value;
+    if (!v) return;
+    const next = { ...v };
+    let changed = false;
+    for (const key of CLOCK_KEYS) {
+      const c = next[key];
+      if (c && c.running && clockSeconds(c) <= 0) {
+        next[key] = { seconds: 0, running: false, startedAt: 0 };
+        changed = true;
+      }
+    }
+    if (changed) {
+      if (next.gameClock && !next.gameClock.running) flushPlayTime(Date.now(), false);
+      rep.value = next;
+    }
+    scheduleClockTimer();
+  }
+
+  // ---- playing time --------------------------------------------------------
+  // `game.playTime` is accumulated whole seconds. `accrualStartedAt` marks the
+  // last time the on-floor lineup was credited and lets dashboards show live
+  // minutes without a per-second broadcast.
+  function flushPlayTime(untilMs, keepRunning) {
+    const g = copy(gameRep.value) || defaultGame();
+    const start = Math.max(0, Number(g.accrualStartedAt) || 0);
+    if (!start) {
+      if (!keepRunning && g.accrualStartedAt) { g.accrualStartedAt = 0; gameRep.value = g; }
+      return;
+    }
+    const elapsed = Math.max(0, Math.floor((untilMs - start) / 1000));
+    if (elapsed > 0) {
+      const lineup = normaliseLineup(g.lineup);
+      const pt = normalisePlayTime(g.playTime);
+      for (const side of ['home', 'away']) {
+        for (const id of lineup[side]) {
+          pt[side][id] = Math.max(0, (pt[side][id] | 0) + elapsed);
+        }
+      }
+      g.lineup = lineup;
+      g.playTime = pt;
+    }
+    g.accrualStartedAt = keepRunning ? untilMs : 0;
+    gameRep.value = g;
+  }
+
+  let lastGameRunning = !!(rep.value && rep.value.gameClock && rep.value.gameClock.running);
+  // The on-court five, as last seen by the extension. A dashboard substitution
+  // changes `game.lineup`; the handler below credits the old five up to now.
+  let lastLineup = normaliseLineup(gameRep.value && gameRep.value.lineup);
+  if (lastGameRunning) {
+    const g = copy(gameRep.value) || defaultGame();
+    g.accrualStartedAt = Number(rep.value.gameClock.startedAt) || Date.now();
+    gameRep.value = g;
+  }
+
+  gameRep.on('change', (nv) => {
+    if (!nv) return;
+    const lineup = normaliseLineup(nv.lineup);
+    if (JSON.stringify(lineup) === JSON.stringify(lastLineup)) return;
+    const prev = lastLineup;
+    lastLineup = lineup;
+    if (!lastGameRunning) return;
+    const start = Math.max(0, Number(nv.accrualStartedAt) || 0);
+    if (!start) return;
+    const elapsed = Math.max(0, Math.floor((Date.now() - start) / 1000));
+    if (elapsed <= 0) return;
+    const g = copy(nv);
+    const pt = normalisePlayTime(g.playTime);
     for (const side of ['home', 'away']) {
-      const ids = Array.isArray(v.lineup[side]) ? v.lineup[side] : [];
-      const bucket = v.playTime[side] || (v.playTime[side] = {});
-      for (const id of ids) {
-        if (typeof id !== 'string' || !id) continue;
-        bucket[id] = Math.max(0, (bucket[id] | 0) + 1);
+      for (const id of prev[side]) pt[side][id] = Math.max(0, (pt[side][id] | 0) + elapsed);
+    }
+    g.playTime = pt;
+    g.accrualStartedAt = Date.now();
+    gameRep.value = g;
+  });
+
+  // ---- scoreboard change: clocks + period foul reset ----------------------
+  let lastPeriod = rep.value ? rep.value.period : '1st Quarter';
+  let lastClockKey = '';
+
+  rep.on('change', (nv) => {
+    if (!nv) return;
+
+    const running = !!(nv.gameClock && nv.gameClock.running);
+    if (running && !lastGameRunning) {
+      const g = copy(gameRep.value) || defaultGame();
+      g.accrualStartedAt = Number(nv.gameClock.startedAt) || Date.now();
+      gameRep.value = g;
+    } else if (!running && lastGameRunning) {
+      flushPlayTime(Date.now(), false);
+    }
+    lastGameRunning = running;
+
+    const key = JSON.stringify(nv.gameClock) + '|' + JSON.stringify(nv.shotClock);
+    if (key !== lastClockKey) {
+      lastClockKey = key;
+      scheduleClockTimer();
+    }
+
+    const nextPeriod = nv.period;
+    if (nextPeriod !== lastPeriod) {
+      const prev = lastPeriod;
+      lastPeriod = nextPeriod;
+      if (FOUL_RESET_PERIODS.has(nextPeriod) && prev !== nextPeriod) {
+        rep.value = {
+          ...rep.value,
+          home: { ...rep.value.home, fouls: 0, bonus: false },
+          away: { ...rep.value.away, fouls: 0, bonus: false }
+        };
       }
     }
-  }
+  });
 
-  function ensureClockTimer() {
-    const active = clocksActive();
-    if (active && !clockTimer) {
-      clockTimer = setInterval(tickClocks, 1000);
-    } else if (!active && clockTimer) {
-      clearInterval(clockTimer);
-      clockTimer = null;
-    }
-  }
+  scheduleClockTimer();
 
-  function tickClocks() {
-    const v = rep.value;
-    if (!v) { ensureClockTimer(); return; }
-    if (v.gameClock && v.gameClock.running) {
-      if ((v.gameClock.seconds | 0) > 0) {
-        v.gameClock.seconds = Math.max(0, (v.gameClock.seconds | 0) - 1);
-        if (v.gameClock.seconds === 0) v.gameClock.running = false;
-        accruePlayTime(v);
-      } else {
-        v.gameClock.running = false;
-      }
-    }
-    if (v.shotClock && v.shotClock.running) {
-      if ((v.shotClock.seconds | 0) > 0) {
-        v.shotClock.seconds = Math.max(0, (v.shotClock.seconds | 0) - 1);
-        if (v.shotClock.seconds === 0) v.shotClock.running = false;
-      } else {
-        v.shotClock.running = false;
-      }
-    }
-    ensureClockTimer();
-  }
+  // ---- roster change: identity sync + lineup cleanup ----------------------
+  // Roster edits should reach the on-air scorebug even when no dashboard page
+  // is open. Scores, fouls and clocks are never touched here.
+  rosterRep.on('change', (nv) => {
+    if (!nv || !nv.teams || !rep.value) return;
 
-  rep.on('change', ensureClockTimer);
-  ensureClockTimer();
-
-  // ---- keep scoreboard identity in step with the team registry -----------
-  // Edits made in the Library should reach the on-air scorebug even when no
-  // dashboard page is open. Scores, fouls and clocks are never touched here.
-  // (Any bb change re-checks idempotently; cheap and safe.)
-  bb.on('change', (nv) => {
-    const roster = nv && nv.roster;
-    if (!roster || !roster.teams || !rep.value) return;
     const next = { ...rep.value };
     let changed = false;
     for (const side of ['home', 'away']) {
-      const teamId = side === 'home' ? roster.activeHome : roster.activeAway;
-      const team = teamId ? roster.teams[teamId] : null;
+      const teamId = side === 'home' ? nv.activeHome : nv.activeAway;
+      const team = teamId ? nv.teams[teamId] : null;
       if (!team) continue;
       const cur = next[side];
       const id = {
@@ -437,65 +693,54 @@ module.exports = function (nodecg) {
         changed = true;
       }
     }
-
-    // Drop lineup entries for players removed from the active roster (or for
-    // a side that no longer has a team). Earned minutes are kept.
-    const curLineup = next.lineup && typeof next.lineup === 'object' ? next.lineup : {};
-    const cleanLineup = { home: [], away: [] };
-    let lineupChanged = false;
-    for (const side of ['home', 'away']) {
-      const teamId = side === 'home' ? roster.activeHome : roster.activeAway;
-      const team = teamId ? roster.teams[teamId] : null;
-      const valid = new Set(((team && team.players) || []).map((p) => p.id));
-      const ids = Array.isArray(curLineup[side]) ? curLineup[side] : [];
-      const filtered = ids.filter((id) => valid.has(id)).slice(0, 5);
-      cleanLineup[side] = filtered;
-      if (filtered.length !== ids.length) lineupChanged = true;
-    }
-    if (lineupChanged) {
-      next.lineup = cleanLineup;
-      changed = true;
-    }
     if (changed) rep.value = next;
+
+    const g = copy(gameRep.value);
+    if (!g) return;
+    let gameChanged = false;
+    const lineup = normaliseLineup(g.lineup);
+    for (const side of ['home', 'away']) {
+      const teamId = side === 'home' ? nv.activeHome : nv.activeAway;
+      const team = teamId ? nv.teams[teamId] : null;
+      const valid = new Set(((team && team.players) || []).map((p) => p.id));
+      const filtered = lineup[side].filter((id) => valid.has(id)).slice(0, 5);
+      if (filtered.length !== lineup[side].length) { lineup[side] = filtered; gameChanged = true; }
+    }
+    if (gameChanged) {
+      // Credit the old five before dropping players who no longer exist.
+      if (lastGameRunning) flushPlayTime(Date.now(), true);
+      const after = copy(gameRep.value) || defaultGame();
+      after.lineup = lineup;
+      if (!lastGameRunning) after.accrualStartedAt = 0;
+      gameRep.value = after;
+    }
   });
 
-  // ---- team fouls reset between regulation quarters ------------------------
-  let lastPeriod = rep.value ? rep.value.period : '1st Quarter';
-  rep.on('change', (nv) => {
-    if (!nv) return;
-    const next = nv.period;
-    if (next === lastPeriod) return;
-    const prev = lastPeriod;
-    lastPeriod = next;
-    if (!FOUL_RESET_PERIODS.has(next)) return;
-    // Never fire off the back of a New Game reset to Q1.
-    if (next === '1st Quarter') return;
-    if (prev === next) return;
-    rep.value = {
-      ...rep.value,
-      home: { ...rep.value.home, fouls: 0, bonus: false },
-      away: { ...rep.value.away, fouls: 0, bonus: false }
-    };
-  });
-
-  // ---- player splash auto-hide, generation-guarded, one at a time ---------
+  // ---- overlays: player splash auto-hide, one at a time -------------------
   let psGen = 0;
-  bb.on('change', (nv) => {
+  let psKey = '';
+
+  overlaysRep.on('change', (nv) => {
     const ps = nv && nv.playerSplash;
-    if (!ps || !ps.visible) return;
+    if (!ps || !ps.visible) { psKey = ''; psGen++; return; }
+    const key = [ps.visible, ps.playerId, ps.name, ps.holdSeconds].join('|');
+    if (key === psKey) return;
+    psKey = key;
     const g = ++psGen;
     const hold = Math.min(60, Math.max(1, (ps.holdSeconds | 0) || 9));
     setTimeout(() => {
-      if (psGen === g && bb.value && bb.value.playerSplash && bb.value.playerSplash.visible) {
-        bb.value = { ...bb.value, playerSplash: { ...bb.value.playerSplash, visible: false } };
+      if (psGen !== g) return;
+      const live = overlaysRep.value && overlaysRep.value.playerSplash;
+      if (live && live.visible) {
+        overlaysRep.value = { ...overlaysRep.value, playerSplash: { ...live, visible: false } };
       }
     }, hold * 1000);
   });
 
   nodecg.listenFor('showPlayerSplash', (data) => {
-    if (!data || !bb.value) return;
-    const cfg = bb.value.splashConfig || {};
-    const base = bb.value.playerSplash || {};
+    if (!data || !overlaysRep.value) return;
+    const cfg = overlaysRep.value.splashConfig || {};
+    const base = overlaysRep.value.playerSplash || defaultPlayerSplash();
     const next = {
       ...base,
       background: cfg.background || SPLASH_BG,
@@ -506,22 +751,34 @@ module.exports = function (nodecg) {
       if (data[k] !== undefined) next[k] = data[k];
     }
     next.visible = true;
-    bb.value = { ...bb.value, playerSplash: next };
+    overlaysRep.value = { ...overlaysRep.value, playerSplash: next };
   });
+
   nodecg.listenFor('hidePlayerSplash', () => {
-    if (!bb.value) return;
-    bb.value = { ...bb.value, playerSplash: { ...bb.value.playerSplash, visible: false } };
+    if (!overlaysRep.value) return;
+    overlaysRep.value = {
+      ...overlaysRep.value,
+      playerSplash: { ...overlaysRep.value.playerSplash, visible: false }
+    };
   });
 
   // ---- misc ----------------------------------------------------------------
   nodecg.listenFor('resetClocks', () => {
     if (!rep.value) return;
-    rep.value.gameClock = { seconds: 600, running: false };
-    rep.value.shotClock = { seconds: 24, running: false };
+    rep.value.gameClock = { seconds: 600, running: false, startedAt: 0 };
+    rep.value.shotClock = { seconds: 24, running: false, startedAt: 0 };
   });
 
   nodecg.listenFor('periods', (cb) => {
     if (typeof cb === 'function') cb(PERIODS);
+  });
+
+  // One round-trip lets every client turn its own wall clock into the server's
+  // wall clock. The running-clock display is interpolated locally from
+  // `startedAt`, so a client whose clock is off would otherwise show the wrong
+  // time until the next state change.
+  nodecg.listenFor('bb:time', (cb) => {
+    if (typeof cb === 'function') cb(Date.now());
   });
 
   nodecg.log.info('basketball-scoreboard extension mounted');

@@ -167,10 +167,8 @@
   }
 
   if (window.nodecg) {
-    // `bb` is shared with roster/game-log traffic, so only re-render when the
-    // sections this graphic actually cares about change. Otherwise a stat
-    // tally during a splash would restart its entrance animation.
-    var bb = nodecg.Replicant('bb');
+    // `overlays` is small and only changes when an overlay changes.
+    var bb = nodecg.Replicant('overlays');
     var lastCfg = null;
     var lastPs = null;
     bb.on('change', function (v) {

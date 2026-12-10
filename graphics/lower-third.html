@@ -141,7 +141,7 @@
 
   if (window.nodecg && nodecg.Replicant) {
     try {
-      bb = nodecg.Replicant('bb');
+      bb = nodecg.Replicant('overlays');
       bb.on('change', function () {
         var v = bb.value || {};
         var cur = v.lowerThird;

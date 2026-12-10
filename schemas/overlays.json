@@ -1,0 +1,73 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "splashConfig": {
+      "type": "object",
+      "properties": {
+        "background": { "type": "string" },
+        "accent": { "type": "string" },
+        "holdSeconds": { "type": "integer", "minimum": 1, "maximum": 60 }
+      },
+      "required": ["background", "accent", "holdSeconds"]
+    },
+    "flyout": {
+      "type": "object",
+      "properties": {
+        "visible": { "type": "boolean" },
+        "mode": { "type": "string", "enum": ["card", "oneLine", "center"] },
+        "kicker": { "type": "string" },
+        "title": { "type": "string" },
+        "sub": { "type": "string" },
+        "side": { "type": "string", "enum": ["home", "away", "center"] },
+        "accent": { "type": "string" },
+        "autoHideAfter": { "type": "integer", "minimum": 0, "maximum": 60000 },
+        "token": { "type": "string" }
+      },
+      "required": ["visible", "kicker", "title", "sub"]
+    },
+    "lowerThird": {
+      "type": "object",
+      "properties": {
+        "visible": { "type": "boolean" },
+        "name": { "type": "string" },
+        "role": { "type": "string" },
+        "stat": { "type": "string" },
+        "accent": { "type": "string" },
+        "holdSeconds": { "type": "integer", "minimum": 1, "maximum": 60 }
+      },
+      "required": ["visible", "name", "role", "stat", "accent", "holdSeconds"]
+    },
+    "branding": {
+      "type": "object",
+      "properties": {
+        "image": { "type": "string" },
+        "line1": { "type": "string" },
+        "line2": { "type": "string" }
+      },
+      "required": ["image", "line1", "line2"]
+    },
+    "playerSplash": {
+      "type": "object",
+      "properties": {
+        "visible": { "type": "boolean" },
+        "team": { "type": "string", "enum": ["home", "away"] },
+        "playerId": { "type": "string" },
+        "name": { "type": "string" },
+        "number": { "type": "string" },
+        "position": { "type": "string" },
+        "points": { "type": "integer", "minimum": 0 },
+        "rebounds": { "type": "integer", "minimum": 0 },
+        "assists": { "type": "integer", "minimum": 0 },
+        "photo": { "type": "string" },
+        "logo": { "type": "string" },
+        "background": { "type": "string" },
+        "accent": { "type": "string" },
+        "holdSeconds": { "type": "integer", "minimum": 1, "maximum": 60 }
+      },
+      "required": ["visible", "team", "name", "number", "position", "points", "rebounds", "assists", "photo", "logo", "background", "accent", "holdSeconds"]
+    }
+  },
+  "required": ["splashConfig", "flyout", "lowerThird", "branding", "playerSplash"],
+  "additionalProperties": false
+}

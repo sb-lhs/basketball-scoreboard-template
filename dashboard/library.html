@@ -426,16 +426,18 @@
   'use strict';
   const $ = BB.$;
   const scoreRep = nodecg.Replicant('scoreboard');
-  const bbRep = nodecg.Replicant('bb');
-  const rosterRep = BB.bbSection(bbRep, 'roster');
-  const cfgRep = BB.bbSection(bbRep, 'splashConfig');
-  const logRep = BB.bbSection(bbRep, 'gameLog');
-  const psRep = BB.bbSection(bbRep, 'playerSplash');
-  const ltRep = BB.bbSection(bbRep, 'lowerThird');
-  const brandRep = BB.bbSection(bbRep, 'branding');
+  const overlaysRep = nodecg.Replicant('overlays');
+  const rosterRep = nodecg.Replicant('roster');
+  const gameRep = nodecg.Replicant('game');
+  const logRep = nodecg.Replicant('gameLog');
+  const cfgRep = BB.bbSection(overlaysRep, 'splashConfig');
+  const psRep = BB.bbSection(overlaysRep, 'playerSplash');
+  const ltRep = BB.bbSection(overlaysRep, 'lowerThird');
+  const brandRep = BB.bbSection(overlaysRep, 'branding');
 
   let roster = null;
   let board = null;
+  let game = null;
   let cfg = null;
   let branding = null;
   let selectedTeamId = '';
@@ -594,11 +596,16 @@
         const f = logoFile.files[0];
         if (!f) return;
         if (!f.type || f.type.indexOf('image/') !== 0) { toast('Logo must be an image (or use a media video URL).', 'bad'); return; }
-        if (f.size > BB.MAX_IMAGE_UPLOAD) { toast('Logo image too big — 750 KB max, or upload it to Media.', 'bad'); return; }
-        BB.readFileAsDataURL(f, function (url) {
-          if (!url) { toast('Could not read that file.', 'bad'); return; }
+        if (f.size > BB.MAX_LOGO_UPLOAD) { toast('Logo image too big — 25 MB max.', 'bad'); return; }
+        // Store the file in the media library and keep only its URL in the
+        // replicant. A base64 logo used to be rebroadcast to every dashboard
+        // and OBS source on every score change.
+        toast('Uploading logo…');
+        BB.uploadMedia(f, BB.LOGO_FOLDER, function (url) {
+          if (!url) { toast('Upload failed. Use Media to upload, then Pick logo.', 'bad'); return; }
           commitRoster(function (r) { if (r.teams[t.id]) r.teams[t.id].logo = url; });
-          toast('Logo updated.', 'good');
+          toast('Logo uploaded.', 'good');
+          logoFile.value = '';
         });
       });
       card.querySelector('[data-act="pick-logo"]').addEventListener('click', function () {
@@ -660,15 +667,17 @@
       commitBoard(function (n) {
         if (roster.activeHome === id) {
           n.home = { name: 'HOME', abbr: 'HOME', color: '#1e7fc1', logo: '', score: 0, timeouts: 4, fouls: 0, bonus: false };
-          n.lineup = Object.assign({ home: [], away: [] }, n.lineup || {}, { home: [] });
-          n.playTime = Object.assign({ home: {}, away: {} }, n.playTime || {}, { home: {} });
         }
         if (roster.activeAway === id) {
           n.away = { name: 'AWAY', abbr: 'AWAY', color: '#c62828', logo: '', score: 0, timeouts: 4, fouls: 0, bonus: false };
-          n.lineup = Object.assign({ home: [], away: [] }, n.lineup || {}, { away: [] });
-          n.playTime = Object.assign({ home: {}, away: {} }, n.playTime || {}, { away: {} });
         }
       });
+      if (gameRep.value) {
+        const ng = BB.clone(gameRep.value);
+        if (roster.activeHome === id) { ng.lineup.home = []; delete ng.playTime.home; }
+        if (roster.activeAway === id) { ng.lineup.away = []; delete ng.playTime.away; }
+        gameRep.value = ng;
+      }
     }
     toast('Team deleted.', 'good');
   }
@@ -689,13 +698,17 @@
     const ns = BB.clone(board);
     ns.home = { name: hi.name, abbr: hi.abbr, color: hi.color, logo: hi.logo, score: 0, timeouts: 4, fouls: 0, bonus: false };
     ns.away = { name: ai.name, abbr: ai.abbr, color: ai.color, logo: ai.logo, score: 0, timeouts: 4, fouls: 0, bonus: false };
-    ns.gameClock = { seconds: 600, running: false };
-    ns.shotClock = { seconds: 24, running: false };
+    ns.gameClock = { seconds: 600, running: false, startedAt: 0 };
+    ns.shotClock = { seconds: 24, running: false, startedAt: 0 };
     ns.period = '1st Quarter';
     ns.possession = null; ns.possessionArrow = null; ns.view = 'bar';
-    BB.applyFreshLineup(ns, nr);
+    const ng = gameRep.value
+      ? BB.clone(gameRep.value)
+      : { lineup: { home: [], away: [] }, playTime: { home: {}, away: {} }, accrualStartedAt: 0 };
+    BB.applyFreshLineup(ng, nr);
     rosterRep.value = nr;
     scoreRep.value = ns;
+    if (gameRep.value) gameRep.value = ng;
     toast('Active ' + side + ' team set.', 'good');
   }
 
@@ -743,7 +756,7 @@
       const seasonMin = Math.round((s.seconds | 0) / 60);
       const mpg = (s.games | 0) ? (((s.seconds | 0) / 60) / (s.games | 0)).toFixed(1) : '0.0';
       const gside = gameSideFor(team.id);
-      const gmin = gside ? BB.playSeconds(board, gside, p.id) : 0;
+      const gmin = gside ? BB.playSeconds(game, gside, p.id) : 0;
       row.innerHTML =
         '<div><button type="button" class="starterBtn' + (isStarter ? ' on' : '') + '" data-pact="starter" title="Starting five">' +
           (isStarter ? '&#9733;' : '&#9734;') + '</button></div>' +
@@ -1247,6 +1260,7 @@
     if (currentTab === 'media') { renderMediaTargets(); if ($('mFilesGrid').children.length === 0) loadMedia(mediaFolder); }
   });
   scoreRep.on('change', function (v) { board = v; if (currentTab === 'lower') renderLibPreview(); });
+  gameRep.on('change', function (v) { game = v; if (currentTab === 'rosters') renderRoster(); });
   cfgRep.on('change', function (v) { cfg = v || {}; if (currentTab === 'splash') renderSplash(); });
   brandRep.on('change', function (v) { branding = v || {}; if (currentTab === 'branding') renderBranding(); });
   logRep.on('change', function () { if (currentTab === 'log') renderLog(); });

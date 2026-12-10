@@ -634,14 +634,16 @@
   'use strict';
   const $ = BB.$;
   const scoreRep = nodecg.Replicant('scoreboard');
-  const bbRep = nodecg.Replicant('bb');
-  const rosterRep = BB.bbSection(bbRep, 'roster');
-  const psRep = BB.bbSection(bbRep, 'playerSplash');
-  const cfgRep = BB.bbSection(bbRep, 'splashConfig');
-  const logRep = BB.bbSection(bbRep, 'gameLog');
-  const ltRep = BB.bbSection(bbRep, 'lowerThird');
+  const overlaysRep = nodecg.Replicant('overlays');
+  const rosterRep = nodecg.Replicant('roster');
+  const gameRep = nodecg.Replicant('game');
+  const logRep = nodecg.Replicant('gameLog');
+  const psRep = BB.bbSection(overlaysRep, 'playerSplash');
+  const cfgRep = BB.bbSection(overlaysRep, 'splashConfig');
+  const ltRep = BB.bbSection(overlaysRep, 'lowerThird');
 
   let board = null;
+  let gameState = null;
   let roster = null;
   let cfg = null;
   const undoStack = [];
@@ -684,11 +686,23 @@
     statusTimer = setTimeout(function () { el.textContent = 'Ready.'; el.className = ''; }, 5000);
   }
 
-  function pushUndo() {
-    const s = scoreRep.value;
-    if (!s || !bbRep.value) return;
-    undoStack.push(JSON.stringify({ s: BB.clone(s), b: BB.clone(bbRep.value) }));
-    if (undoStack.length > 40) undoStack.shift();
+  // Undo snapshots are per-section and byte-capped. A score tap stores only
+  // the scoreboard, so it stays tiny; roster/game/overlay snapshots are added
+  // only for operations that actually change them.
+  const UNDO_MAX_BYTES = 2 * 1024 * 1024;
+  function pushUndo(opts) {
+    if (!scoreRep.value) return;
+    const snap = { s: BB.clone(scoreRep.value) };
+    if (opts && opts.game && gameRep.value) snap.g = BB.clone(gameRep.value);
+    if (opts && opts.overlays && overlaysRep.value) snap.o = BB.clone(overlaysRep.value);
+    if (opts && opts.roster && rosterRep.value) snap.r = BB.clone(rosterRep.value);
+    if (opts && opts.log && logRep.value) snap.l = BB.clone(logRep.value);
+    const raw = JSON.stringify(snap);
+    undoStack.push(raw);
+    let total = undoStack.reduce(function (n, s) { return n + s.length; }, 0);
+    while (undoStack.length > 40 || (total > UNDO_MAX_BYTES && undoStack.length > 1)) {
+      total -= undoStack.shift().length;
+    }
     paintUndo();
   }
   function paintUndo() {
@@ -698,22 +712,25 @@
     const raw = undoStack.pop();
     if (!raw) return;
     const snap = JSON.parse(raw);
-    if (snap.b) {
+    if (snap.r) rosterRep.value = snap.r;
+    if (snap.l) logRep.value = snap.l;
+    if (snap.g) gameRep.value = snap.g;
+    if (snap.o) {
       // Never resurrect an overlay that was on air when the snapshot was taken.
-      const b = Object.assign({}, snap.b);
-      if (b.playerSplash) b.playerSplash = Object.assign({}, b.playerSplash, { visible: false });
-      if (b.flyout) b.flyout = Object.assign({}, b.flyout, { visible: false, autoHideAfter: 0 });
-      if (b.lowerThird) b.lowerThird = Object.assign({}, b.lowerThird, { visible: false });
-      bbRep.value = b;
+      const o = Object.assign({}, snap.o);
+      if (o.playerSplash) o.playerSplash = Object.assign({}, o.playerSplash, { visible: false });
+      if (o.flyout) o.flyout = Object.assign({}, o.flyout, { visible: false, autoHideAfter: 0 });
+      if (o.lowerThird) o.lowerThird = Object.assign({}, o.lowerThird, { visible: false });
+      overlaysRep.value = o;
     }
     if (snap.s) scoreRep.value = snap.s;
     paintUndo();
     status('Undone.', 'good');
   }
 
-  function commitBoard(mut) {
+  function commitBoard(mut, opts) {
     if (!scoreRep.value) return;
-    pushUndo();
+    pushUndo(opts);
     const next = BB.clone(scoreRep.value);
     mut(next);
     scoreRep.value = next;
@@ -733,14 +750,14 @@
   // One slot. Equal priority replaces; lower priority is dropped. Manual
   // (operator-pressed) flyouts always win.
   function fireFlyout(opts) {
-    if (!bbRep.value) return false;
+    if (!overlaysRep.value) return false;
     const kind = opts.kind || 'manual';
     const priority = FLYOUT_PRIORITY[kind] || 0;
-    const cur = bbRep.value.flyout;
+    const cur = overlaysRep.value.flyout;
     if (cur && cur.visible && priority < flyoutPriorityNow) return false;
     flyoutPriorityNow = priority;
     const side = opts.side === 'home' || opts.side === 'away' ? opts.side : 'center';
-    bbRep.value = Object.assign({}, bbRep.value, { flyout: {
+    overlaysRep.value = Object.assign({}, overlaysRep.value, { flyout: {
       visible: true,
       mode: opts.mode === 'oneLine' || opts.mode === 'center' ? opts.mode : 'card',
       kicker: opts.kicker || '',
@@ -814,12 +831,12 @@
 
   function hideOverlays() {
     if (psRep.value) psRep.value = Object.assign({}, psRep.value, { visible: false });
-    if (bbRep.value) {
-      const b = bbRep.value;
+    if (overlaysRep.value) {
+      const b = overlaysRep.value;
       const next = {};
       if (b.flyout && b.flyout.visible) next.flyout = Object.assign({}, b.flyout, { visible: false, autoHideAfter: 0 });
       if (b.lowerThird && b.lowerThird.visible) next.lowerThird = Object.assign({}, b.lowerThird, { visible: false });
-      if (Object.keys(next).length) bbRep.value = Object.assign({}, b, next);
+      if (Object.keys(next).length) overlaysRep.value = Object.assign({}, b, next);
     }
     if (scoreRep.value && scoreRep.value.view !== 'bar') {
       scoreRep.value = Object.assign({}, scoreRep.value, { view: 'bar' });
@@ -897,12 +914,12 @@
     if (!board) return;
     const gc = board.gameClock || { seconds: 0, running: false };
     const sc = board.shotClock || { seconds: 0, running: false };
-    $('gameClock').textContent = BB.fmt(gc.seconds);
+    $('gameClock').textContent = BB.fmt(BB.clockSeconds(gc));
     $('gameClock').classList.toggle('running', !!gc.running);
     const gb = $('gameToggle');
     gb.textContent = gc.running ? 'STOP' : 'START';
     gb.className = gc.running ? 'stop' : 'primary';
-    $('shotClock').textContent = ':' + String(Math.max(0, sc.seconds | 0)).padStart(2, '0');
+    $('shotClock').textContent = ':' + String(Math.max(0, BB.clockSeconds(sc))).padStart(2, '0');
     $('shotClock').classList.toggle('running', !!sc.running);
     const sb = $('shotToggle');
     sb.textContent = sc.running ? 'STOP' : 'START';
@@ -923,8 +940,8 @@
     const tags = [];
     if (board && board.view === 'splash') tags.push('MATCHUP');
     if (psRep.value && psRep.value.visible) tags.push('PLAYER SPLASH');
-    if (bbRep.value && bbRep.value.flyout && bbRep.value.flyout.visible) tags.push('FLYOUT');
-    if (bbRep.value && bbRep.value.lowerThird && bbRep.value.lowerThird.visible) tags.push('LOWER THIRD');
+    if (overlaysRep.value && overlaysRep.value.flyout && overlaysRep.value.flyout.visible) tags.push('FLYOUT');
+    if (overlaysRep.value && overlaysRep.value.lowerThird && overlaysRep.value.lowerThird.visible) tags.push('LOWER THIRD');
     $('onairTags').textContent = tags.length ? tags.join(' · ') : 'ON AIR';
     $('onair').classList.toggle('live', tags.length > 0);
   }
@@ -955,7 +972,7 @@
     const row = document.createElement('div');
     const pts = p.points | 0, reb = p.rebounds | 0, ast = p.assists | 0, pf = p.fouls | 0;
     const pfOut = pf >= 5;
-    const mins = BB.playSeconds(board, side, p.id);
+    const mins = BB.livePlaySeconds(gameState, board.gameClock, side, p.id);
     row.className = 'prow' + (pfOut ? ' out' : '');
     row.dataset.playerId = p.id;
     row.innerHTML =
@@ -1034,7 +1051,7 @@
       box.scrollTop = scroll;
       return;
     }
-    const onIds = BB.lineupIds(board, side);
+    const onIds = BB.lineupIds(gameState, side);
     const onSet = {};
     onIds.forEach(function (id) { onSet[id] = true; });
     const onCourt = BB.sortedPlayers(team).filter(function (p) { return onSet[p.id]; }).slice(0, 5);
@@ -1053,12 +1070,12 @@
     renderMinutes();
   }
 
-  // Playing time lives in the hot scoreboard replicant, which changes every
-  // clock tick. Update just the minute labels so stat buttons stay tappable.
+  // Playing time lives in the `game` replicant. While the clock runs it is
+  // derived client-side from accrualStartedAt, so no per-second broadcast.
   function renderMinutes() {
-    if (!board) return;
+    if (!board || !gameState) return;
     document.querySelectorAll('[data-min-side]').forEach(function (el) {
-      el.textContent = BB.fmt(BB.playSeconds(board, el.dataset.minSide, el.dataset.minPlayer));
+      el.textContent = BB.fmt(BB.livePlaySeconds(gameState, board.gameClock, el.dataset.minSide, el.dataset.minPlayer));
     });
   }
 
@@ -1087,7 +1104,7 @@
     btn.type = 'button';
     btn.className = 'subRow' + (isOn ? ' on' : '') + (selected ? ' sel' : '');
     if (!isOn && fouled) btn.disabled = true;
-    const mins = BB.playSeconds(board, side, p.id);
+    const mins = BB.livePlaySeconds(gameState, board.gameClock, side, p.id);
     btn.innerHTML =
       '<span class="subNum">' + BB.esc(p.number ? '#' + p.number : '#') + '</span>' +
       '<span class="subWho"><span class="subName">' + BB.esc(p.name || 'Unnamed') + '</span>' +
@@ -1114,7 +1131,7 @@
     const team = teamOf(side);
     if (!team) { closeSub(); return; }
     const onSet = {};
-    BB.lineupIds(board, side).forEach(function (id) { onSet[id] = true; });
+    BB.lineupIds(gameState, side).forEach(function (id) { onSet[id] = true; });
     const onBox = $('subOn');
     const benchBox = $('subBench');
     onBox.innerHTML = '';
@@ -1137,32 +1154,32 @@
   }
 
   function paintSubMinutes() {
-    if (!sub.side || !board) return;
+    if (!sub.side || !board || !gameState) return;
     document.querySelectorAll('[data-sub-min]').forEach(function (el) {
-      el.textContent = BB.fmt(BB.playSeconds(board, sub.side, el.dataset.subMin));
+      el.textContent = BB.fmt(BB.livePlaySeconds(gameState, board.gameClock, sub.side, el.dataset.subMin));
     });
   }
 
   function setLineup(side, ids) {
-    if (!board) return;
-    const ns = BB.clone(scoreRep.value);
-    ns.lineup = Object.assign({ home: [], away: [] }, ns.lineup || {}, { [side]: ids.slice(0, 5) });
-    scoreRep.value = ns;
-    board = scoreRep.value;
+    if (!gameState) return;
+    const ng = BB.clone(gameState);
+    ng.lineup = Object.assign({ home: [], away: [] }, ng.lineup || {}, { [side]: ids.slice(0, 5) });
+    gameRep.value = ng;
+    gameState = gameRep.value;
   }
 
   function swapPlayers(side, outId, inId) {
-    if (!roster || !board) return;
+    if (!roster || !board || !gameState) return;
     const team = teamOf(side);
     if (!team) return;
     const outP = BB.player(team, outId);
     const inP = BB.player(team, inId);
     if (!outP || !inP) return;
     if ((inP.fouls | 0) >= 5) { status(inP.name + ' has fouled out and cannot return.', 'bad'); return; }
-    const ids = BB.lineupIds(board, side);
+    const ids = BB.lineupIds(gameState, side);
     const idx = ids.indexOf(outId);
     if (idx < 0) return;
-    pushUndo();
+    pushUndo({ game: true });
     ids[idx] = inId;
     setLineup(side, ids);
     sub.outId = '';
@@ -1176,7 +1193,7 @@
     if (!roster || !board) return;
     const team = teamOf(side);
     if (!team) return;
-    pushUndo();
+    pushUndo({ game: true });
     setLineup(side, BB.autoLineup(team));
     sub.outId = '';
     sub.inId = '';
@@ -1186,12 +1203,12 @@
   }
 
   function saveStarters(side) {
-    if (!roster || !board) return;
-    const ids = BB.lineupIds(board, side);
+    if (!roster || !gameState) return;
+    const ids = BB.lineupIds(gameState, side);
     if (ids.length !== 5) { status('Put five players on court first.', 'bad'); return; }
     const teamId = side === 'home' ? roster.activeHome : roster.activeAway;
     if (!teamId || !roster.teams[teamId]) return;
-    pushUndo();
+    pushUndo({ roster: true });
     const nr = BB.clone(roster);
     nr.teams[teamId].startingFive = ids.slice(0, 5);
     rosterRep.value = nr;
@@ -1245,7 +1262,7 @@
     const team = BB.sideTeam(r, side);
     const p = BB.player(team, playerId);
     if (!p) return;
-    pushUndo();
+    pushUndo({ roster: true });
     const nr = BB.clone(r);
     const ns = BB.clone(s);
     const np = BB.player(BB.sideTeam(nr, side), playerId);
@@ -1267,7 +1284,7 @@
     if (!r) return;
     const team = BB.sideTeam(r, side);
     if (!BB.player(team, playerId)) return;
-    pushUndo();
+    pushUndo({ roster: true });
     const nr = BB.clone(r);
     const np = BB.player(BB.sideTeam(nr, side), playerId);
     let foulApplied = 0;
@@ -1393,7 +1410,7 @@
     if (gameInProgress()) {
       if (!confirm('Switching teams resets the score, clocks, fouls and game stats for this game. Continue?')) return;
     }
-    pushUndo();
+    pushUndo({ roster: true, game: true });
     const nr = BB.clone(roster);
     const ns = BB.clone(board);
     if (side === 'home') nr.activeHome = teamId; else nr.activeAway = teamId;
@@ -1406,15 +1423,19 @@
     const slots = clamp((ns.timeoutSlots | 0) || 5, 1, 7);
     ns.home = { name: hi.name, abbr: hi.abbr, color: hi.color, logo: hi.logo, score: 0, timeouts: slots, fouls: 0, bonus: false };
     ns.away = { name: ai.name, abbr: ai.abbr, color: ai.color, logo: ai.logo, score: 0, timeouts: slots, fouls: 0, bonus: false };
-    ns.gameClock = { seconds: 600, running: false };
-    ns.shotClock = { seconds: 24, running: false };
+    ns.gameClock = { seconds: 600, running: false, startedAt: 0 };
+    ns.shotClock = { seconds: 24, running: false, startedAt: 0 };
     ns.period = '1st Quarter';
     ns.possession = null;
     ns.possessionArrow = null;
     ns.view = 'bar';
-    BB.applyFreshLineup(ns, nr);
+    const ng = gameState
+      ? BB.clone(gameState)
+      : { lineup: { home: [], away: [] }, playTime: { home: {}, away: {} }, accrualStartedAt: 0 };
+    BB.applyFreshLineup(ng, nr);
     rosterRep.value = nr;
     scoreRep.value = ns;
+    if (gameState) gameRep.value = ng;
     lastLogo.home = null; lastLogo.away = null;
     lastPickLogo.home = null; lastPickLogo.away = null;
     resetRun();
@@ -1426,7 +1447,7 @@
   function newGame() {
     if (!roster || !board) return;
     if (!confirm('Start a new game? Scores, clocks, fouls, timeouts and player game stats reset. Teams, rosters and season stats are kept.')) return;
-    pushUndo();
+    pushUndo({ roster: true, game: true });
     const nr = BB.clone(roster);
     BB.zeroAllGameStats(nr);
     nr.finalized = false;
@@ -1434,15 +1455,19 @@
     const slots = clamp((ns.timeoutSlots | 0) || 5, 1, 7);
     ns.home = Object.assign({}, ns.home, { score: 0, timeouts: slots, fouls: 0, bonus: false });
     ns.away = Object.assign({}, ns.away, { score: 0, timeouts: slots, fouls: 0, bonus: false });
-    ns.gameClock = { seconds: 600, running: false };
-    ns.shotClock = { seconds: 24, running: false };
+    ns.gameClock = { seconds: 600, running: false, startedAt: 0 };
+    ns.shotClock = { seconds: 24, running: false, startedAt: 0 };
     ns.period = '1st Quarter';
     ns.possession = null;
     ns.possessionArrow = null;
     ns.view = 'bar';
-    BB.applyFreshLineup(ns, nr);
+    const ng = gameState
+      ? BB.clone(gameState)
+      : { lineup: { home: [], away: [] }, playTime: { home: {}, away: {} }, accrualStartedAt: 0 };
+    BB.applyFreshLineup(ng, nr);
     rosterRep.value = nr;
     scoreRep.value = ns;
+    if (gameState) gameRep.value = ng;
     resetRun();
     hideOverlays();
     status('New game ready.', 'good');
@@ -1473,7 +1498,7 @@
         cb.type = 'checkbox';
         cb.dataset.side = side;
         cb.dataset.playerId = p.id;
-        const mins = BB.playSeconds(board, side, p.id);
+        const mins = BB.livePlaySeconds(gameState, board.gameClock, side, p.id);
         cb.checked = (p.points | 0) > 0 || (p.rebounds | 0) > 0 || (p.assists | 0) > 0 ||
           (p.fouls | 0) > 0 || mins > 0;
         const who = document.createElement('span');
@@ -1506,10 +1531,12 @@
     finalizeRows().forEach(function (cb) {
       if (cb.checked) picks[cb.dataset.side + '|' + cb.dataset.playerId] = true;
     });
-    pushUndo();
+    pushUndo({ roster: true, log: true, game: true });
     const nr = BB.clone(roster);
     const ns = BB.clone(scoreRep.value);
-    const pt = (ns.playTime && typeof ns.playTime === 'object') ? ns.playTime : { home: {}, away: {} };
+    const pt = (gameState && gameState.playTime && typeof gameState.playTime === 'object')
+      ? gameState.playTime
+      : { home: {}, away: {} };
     const log = BB.clone(logRep.value || { games: [] });
     log.games = Array.isArray(log.games) ? log.games : [];
 
@@ -1533,7 +1560,12 @@
     });
 
     nr.finalized = true;
-    ns.playTime = { home: {}, away: {} };
+    if (gameState) {
+      const ng = BB.clone(gameState);
+      ng.playTime = { home: {}, away: {} };
+      ng.accrualStartedAt = 0;
+      gameRep.value = ng;
+    }
     log.games.unshift({
       id: BB.uid('game-'),
       date: BB.today(),
@@ -1543,8 +1575,10 @@
       awayScore: ns.away.score | 0,
       notes: 'Final'
     });
-    // One bb write keeps roster + game log atomic (no torn intermediate state).
-    bbRep.value = Object.assign({}, bbRep.value, { roster: nr, gameLog: log });
+    // Separate replicants keep the write small: the game log no longer drags
+    // the full roster across the wire.
+    rosterRep.value = nr;
+    logRep.value = log;
     scoreRep.value = ns;
     $('finalModal').classList.remove('open');
     resetRun();
@@ -1557,7 +1591,7 @@
   // timeout and fire a self-clearing flyout. The +/-/SET controls are purely
   // corrective and never touch the flyout.
   function callTimeout(side, kind) {
-    if (!scoreRep.value || !bbRep.value) return;
+    if (!scoreRep.value || !overlaysRep.value) return;
     let remaining = 0;
     commitBoard(function (n) {
       n[side].timeouts = clamp((n[side].timeouts | 0) - 1, 0, slotCount());
@@ -1690,7 +1724,7 @@
 
   // ---------- flyout editor -------------------------------------------------
   function openFlyout() {
-    const f = (bbRep.value && bbRep.value.flyout) || {};
+    const f = (overlaysRep.value && overlaysRep.value.flyout) || {};
     flyEdit.mode = f.mode === 'oneLine' || f.mode === 'center' ? f.mode : 'card';
     flyEdit.side = f.side === 'home' || f.side === 'away' ? f.side : 'center';
     $('flyKicker').value = f.kicker || '';
@@ -1705,10 +1739,10 @@
   }
   function closeFlyout() { $('flyModal').classList.remove('open'); }
   function setFlyout(visible) {
-    if (!bbRep.value) return;
+    if (!overlaysRep.value) return;
     if (!visible) {
-      bbRep.value = Object.assign({}, bbRep.value, {
-        flyout: Object.assign({}, bbRep.value.flyout || {}, { visible: false, autoHideAfter: 0 })
+      overlaysRep.value = Object.assign({}, overlaysRep.value, {
+        flyout: Object.assign({}, overlaysRep.value.flyout || {}, { visible: false, autoHideAfter: 0 })
       });
       flyoutPriorityNow = 0;
       closeFlyout();
@@ -1804,34 +1838,42 @@
   // clocks
   $('gameToggle').addEventListener('click', function () {
     commitBoard(function (n) {
-      if (n.gameClock.running) n.gameClock.running = false;
-      else if (n.gameClock.seconds > 0) n.gameClock.running = true;
+      if (n.gameClock.running) {
+        // Freeze the interpolated value so every dashboard shows the same
+        // stopped time. `seconds` is authoritative when stopped.
+        n.gameClock = { seconds: BB.clockSeconds(n.gameClock), running: false, startedAt: 0 };
+      } else if (n.gameClock.seconds > 0) {
+        n.gameClock = { seconds: n.gameClock.seconds | 0, running: true, startedAt: BB.serverNow() };
+      }
     });
   });
   $('gameSet').addEventListener('click', function () {
     if (!board) return;
-    openNumber('Game clock (mm:ss)', BB.fmt(board.gameClock.seconds), function (raw) {
+    openNumber('Game clock (mm:ss)', BB.fmt(BB.clockSeconds(board.gameClock)), function (raw) {
       const s = BB.parseMMSS(raw);
       if (s === null) { status('Use mm:ss, e.g. 10:00.', 'bad'); return false; }
-      commitBoard(function (n) { n.gameClock.seconds = Math.min(7200, s); n.gameClock.running = false; });
+      commitBoard(function (n) { n.gameClock = { seconds: Math.min(7200, s), running: false, startedAt: 0 }; });
       return true;
     });
   });
   $('shotToggle').addEventListener('click', function () {
     commitBoard(function (n) {
-      if (n.shotClock.running) n.shotClock.running = false;
-      else if (n.shotClock.seconds > 0) n.shotClock.running = true;
+      if (n.shotClock.running) {
+        n.shotClock = { seconds: BB.clockSeconds(n.shotClock), running: false, startedAt: 0 };
+      } else if (n.shotClock.seconds > 0) {
+        n.shotClock = { seconds: n.shotClock.seconds | 0, running: true, startedAt: BB.serverNow() };
+      }
     });
   });
   $('shotReset').addEventListener('click', function () {
-    commitBoard(function (n) { n.shotClock = { seconds: 24, running: false }; });
+    commitBoard(function (n) { n.shotClock = { seconds: 24, running: false, startedAt: 0 }; });
   });
   $('shotClock').addEventListener('click', function () {
     if (!board) return;
-    openNumber('Shot clock (seconds)', board.shotClock.seconds, function (raw) {
+    openNumber('Shot clock (seconds)', BB.clockSeconds(board.shotClock), function (raw) {
       const s = parseInt(raw, 10);
       if (!Number.isFinite(s)) { status('Enter a number of seconds.', 'bad'); return false; }
-      commitBoard(function (n) { n.shotClock = { seconds: Math.min(35, Math.max(0, s)), running: false }; });
+      commitBoard(function (n) { n.shotClock = { seconds: Math.min(35, Math.max(0, s)), running: false, startedAt: 0 }; });
       return true;
     });
   });
@@ -2015,8 +2057,11 @@
     }
     if (open) BB.mountMonitor($('programPreview'), '../graphics/output.html');
   }
-  let previewOpen = true;
-  try { previewOpen = localStorage.getItem(PREVIEW_KEY) !== '0'; } catch (e) {}
+  // The program preview mounts output.html (5 graphic iframes). Keep it off
+  // by default so the control room does not open extra replicant subscribers
+  // until an operator asks for it.
+  let previewOpen = false;
+  try { previewOpen = localStorage.getItem(PREVIEW_KEY) === '1'; } catch (e) {}
   setPreview(previewOpen, false);
   $('previewBtn').addEventListener('click', function () {
     setPreview(!$('previewDrawer').classList.contains('open'), true);
@@ -2045,6 +2090,9 @@
     board = v;
     syncIdentities();
     renderBoard();
+  });
+  gameRep.on('change', function (v) {
+    gameState = v;
     renderMinutes();
     const key = JSON.stringify((v && v.lineup) || null);
     if (key !== lastLineupKey) {
@@ -2062,11 +2110,28 @@
     paintUndo();
   });
   psRep.on('change', function () {
-    const f = bbRep.value && bbRep.value.flyout;
+    const f = overlaysRep.value && overlaysRep.value.flyout;
     if (!f || !f.visible) flyoutPriorityNow = 0;
     renderLive();
   });
+  ltRep.on('change', function () { renderLive(); });
   cfgRep.on('change', function (v) { cfg = v || {}; });
+
+  // Client-side interpolation: the replicant only changes on start/stop/set,
+  // so tick the visible clocks and minutes locally once a second.
+  setInterval(function () {
+    if (!board) return;
+    if (board.gameClock && board.gameClock.running) {
+      $('gameClock').textContent = BB.fmt(BB.clockSeconds(board.gameClock));
+    }
+    if (board.shotClock && board.shotClock.running) {
+      $('shotClock').textContent = ':' + String(Math.max(0, BB.clockSeconds(board.shotClock))).padStart(2, '0');
+    }
+    if (board.gameClock && board.gameClock.running) {
+      renderMinutes();
+      if (sub.side) paintSubMinutes();
+    }
+  }, 1000);
 
   paintUndo();
   renderCenter();

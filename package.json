@@ -1,6 +1,6 @@
 {
   "name": "basketball-scoreboard",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Basketball game-day board, shared team registry, linked live stats, season totals and OBS graphics",
   "license": "MIT",
   "nodecg": {

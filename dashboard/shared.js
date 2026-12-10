@@ -26,6 +26,9 @@
 
   BB.SPLASH_BG = '/media/file/Basketball/Backgrounds/clean-plate.png';
   BB.MAX_IMAGE_UPLOAD = 750 * 1024;
+  // Media-library upload ceiling; logos are stored as URLs, never base64.
+  BB.MAX_LOGO_UPLOAD = 25 * 1024 * 1024;
+  BB.LOGO_FOLDER = 'Basketball/Logos';
 
   BB.$ = function (id) { return document.getElementById(id); };
 
@@ -44,6 +47,28 @@
   BB.fmt = function (s) {
     s = Math.max(0, s | 0);
     return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  };
+
+  // Authoritative clock value. While running, every client derives the same
+  // display from `seconds` + `startedAt`; no per-second replicant write.
+  // `clockOffset` (client wall clock minus server wall clock) is measured once
+  // with a round-trip so a skewed machine still shows the right time.
+  BB.clockOffset = 0;
+  BB.serverNow = function () { return Date.now() - BB.clockOffset; };
+  BB.syncClock = function () {
+    if (!window.nodecg || !nodecg.sendMessage) return;
+    nodecg.sendMessage('bb:time', function (t) {
+      if (typeof t === 'number' && Number.isFinite(t)) BB.clockOffset = Date.now() - t;
+    });
+  };
+  BB.clockSeconds = function (c) {
+    if (!c) return 0;
+    const base = Math.max(0, c.seconds | 0);
+    if (!c.running) return base;
+    const startedAt = Number(c.startedAt) || 0;
+    if (!startedAt) return base;
+    const elapsed = Math.max(0, Math.floor((BB.serverNow() - startedAt) / 1000));
+    return Math.max(0, base - elapsed);
   };
 
   BB.parseMMSS = function (str) {
@@ -209,25 +234,38 @@
     return out;
   };
 
-  BB.lineupIds = function (board, side) {
-    return board && board.lineup && Array.isArray(board.lineup[side])
-      ? board.lineup[side].slice(0, 5)
+  BB.lineupIds = function (game, side) {
+    return game && game.lineup && Array.isArray(game.lineup[side])
+      ? game.lineup[side].slice(0, 5)
       : [];
   };
 
-  BB.playSeconds = function (board, side, id) {
-    const pt = board && board.playTime && board.playTime[side];
+  BB.playSeconds = function (game, side, id) {
+    const pt = game && game.playTime && game.playTime[side];
     return pt && id ? Math.max(0, pt[id] | 0) : 0;
   };
 
+  // Accumulated minutes plus the current on-floor stint (derived client-side,
+  // so dashboards tick without the server broadcasting every second).
+  BB.livePlaySeconds = function (game, clock, side, id) {
+    let secs = BB.playSeconds(game, side, id);
+    if (!clock || !clock.running) return secs;
+    if (BB.lineupIds(game, side).indexOf(id) === -1) return secs;
+    const start = game && Number(game.accrualStartedAt) || 0;
+    if (!start) return secs;
+    secs += Math.max(0, Math.floor((Date.now() - start) / 1000));
+    return secs;
+  };
+
   // Reset the hot game lineup to the saved starting five and zero minutes.
-  BB.applyFreshLineup = function (board, roster) {
-    board.lineup = {
+  BB.applyFreshLineup = function (game, roster) {
+    game.lineup = {
       home: BB.startersFor(BB.sideTeam(roster, 'home')),
       away: BB.startersFor(BB.sideTeam(roster, 'away'))
     };
-    board.playTime = { home: {}, away: {} };
-    return board;
+    game.playTime = { home: {}, away: {} };
+    game.accrualStartedAt = 0;
+    return game;
   };
 
   BB.patchTeam = function (roster, teamId, mut) {
@@ -474,7 +512,18 @@
       set value(v) { rep.value = Object.assign({}, rep.value, { [name]: v }); },
       on: function (event, cb) {
         if (event !== 'change' || !rep.on) return;
-        rep.on('change', function () { if (cb) cb(rep.value ? rep.value[name] : undefined); });
+        // Only fire when this section changed. Writes to one overlay section
+        // must not re-render consumers of the other sections.
+        var lastKey;
+        var seen = false;
+        rep.on('change', function () {
+          var v = rep.value ? rep.value[name] : undefined;
+          var key = JSON.stringify(v);
+          if (seen && key === lastKey) return;
+          seen = true;
+          lastKey = key;
+          if (cb) cb(v);
+        });
       }
     };
   };
@@ -541,6 +590,29 @@
     reader.readAsDataURL(file);
   };
 
+  // Upload a file to the shared media-library and hand back its /media URL.
+  // Logos must live on disk, not inside the replicant: a 200 KB base64 image
+  // used to be rebroadcast to every dashboard and OBS source on every change.
+  BB.uploadMedia = function (file, folder, cb) {
+    const name = String((file && file.name) || 'upload');
+    fetch('/media/upload', {
+      method: 'POST',
+      headers: { 'X-Filename': name, 'X-Folder': folder || BB.LOGO_FOLDER },
+      body: file
+    }).then(function (r) {
+      if (!r.ok) throw new Error('upload failed: ' + r.status);
+      return r.json();
+    }).then(function (d) {
+      cb(d && d.url ? d.url : '');
+    }).catch(function () {
+      cb('');
+    });
+  };
+
+  BB.isInlineData = function (u) {
+    return typeof u === 'string' && u.indexOf('data:') === 0;
+  };
+
   BB.readFileAsText = function (file, cb) {
     const reader = new FileReader();
     reader.onload = function () { cb(String(reader.result || '')); };
@@ -549,4 +621,6 @@
   };
 
   window.BB = BB;
+  // Best-effort server-time sync; starts the moment the dashboard loads.
+  BB.syncClock();
 })();

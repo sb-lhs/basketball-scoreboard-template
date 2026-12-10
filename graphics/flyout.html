@@ -224,7 +224,7 @@
 
     if (window.nodecg && nodecg.Replicant) {
       try {
-        bbRep = nodecg.Replicant('bb');
+        bbRep = nodecg.Replicant('overlays');
         bbRep.on('change', function () {
           const v = bbRep.value && bbRep.value.flyout;
           if (!v || !v.visible) {
