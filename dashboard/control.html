@@ -914,7 +914,7 @@
     if (!board) return;
     const gc = board.gameClock || { seconds: 0, running: false };
     const sc = board.shotClock || { seconds: 0, running: false };
-    $('gameClock').textContent = BB.fmt(BB.clockSeconds(gc));
+    $('gameClock').textContent = BB.fmtClock(gc);
     $('gameClock').classList.toggle('running', !!gc.running);
     const gb = $('gameToggle');
     gb.textContent = gc.running ? 'STOP' : 'START';
@@ -1844,7 +1844,7 @@
         // `seconds` verbatim and derives play time from it, rather than
         // correcting the stopped time to the server clock. `seconds` is
         // authoritative whenever the clock is stopped.
-        n.gameClock = { seconds: BB.clockSeconds(n.gameClock), running: false, startedAt: 0 };
+        n.gameClock = { seconds: BB.clockFreezeSeconds(n.gameClock), running: false, startedAt: 0 };
       } else if (n.gameClock.seconds > 0) {
         n.gameClock = { seconds: n.gameClock.seconds | 0, running: true, startedAt: BB.serverNow() };
       }
@@ -2121,11 +2121,18 @@
   cfgRep.on('change', function (v) { cfg = v || {}; });
 
   // Client-side interpolation: the replicant only changes on start/stop/set,
-  // so tick the visible clocks and minutes locally once a second.
+  // so tick the visible clocks and minutes locally. The game clock repaints
+  // at 100 ms so its tenths digit counts smoothly under a minute; the shot
+  // clock and player minutes only need the 1 s tick below.
+  setInterval(function () {
+    if (board && board.gameClock && board.gameClock.running) {
+      $('gameClock').textContent = BB.fmtClock(board.gameClock);
+    }
+  }, 100);
   setInterval(function () {
     if (!board) return;
     if (board.gameClock && board.gameClock.running) {
-      $('gameClock').textContent = BB.fmt(BB.clockSeconds(board.gameClock));
+      $('gameClock').textContent = BB.fmtClock(board.gameClock);
     }
     if (board.shotClock && board.shotClock.running) {
       $('shotClock').textContent = ':' + String(Math.max(0, BB.clockSeconds(board.shotClock))).padStart(2, '0');

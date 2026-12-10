@@ -161,13 +161,16 @@
     gap:30px; padding:0 12px;
   }
   .period { font-size:159px; line-height:1; letter-spacing:3px; }
-  .gclock { font-size:222px; line-height:.8; letter-spacing:1px; font-variant-numeric:tabular-nums; }
+  .gclock { font-size:222px; line-height:.8; letter-spacing:1px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  /* Tenths text ("0:47.3") is wider; step down a touch so it fits the box. */
+  .gclock.tenths { font-size:196px; }
   .shot { font-size:123px; line-height:.8; letter-spacing:1px; font-variant-numeric:tabular-nums; display:none; }
   .shot.on { display:block; }
   /* While the shot clock is up it takes room, so the game clock steps aside. */
   body.shot-on .clockBox { gap:20px; }
   body.shot-on .period { font-size:117px; }
   body.shot-on .gclock { font-size:166px; }
+  body.shot-on .gclock.tenths { font-size:150px; }
   body.shot-on .shot { font-size:114px; }
 
   /* full-screen splashes take over; lower thirds leave the bug up */
@@ -398,20 +401,38 @@
   var clockOffset = 0;
   function serverNow() { return Date.now() - clockOffset; }
 
-  function clockSeconds(c) {
+  // Remaining ms (the replicant stores whole seconds; startedAt gives local
+  // ms interpolation with no replicant traffic). Whole-second display =
+  // ceil(ms/1000), identical to the old floor-elapsed behaviour.
+  function clockMs(c) {
     if (!c) return 0;
-    var base = Math.max(0, c.seconds | 0);
-    if (!c.running) return base;
+    var baseMs = Math.max(0, c.seconds | 0) * 1000;
+    if (!c.running) return baseMs;
     var startedAt = Number(c.startedAt) || 0;
-    if (!startedAt) return base;
-    return Math.max(0, base - Math.max(0, Math.floor((serverNow() - startedAt) / 1000)));
+    if (!startedAt) return baseMs;
+    return Math.max(0, baseMs - Math.max(0, serverNow() - startedAt));
+  }
+
+  function clockSeconds(c) {
+    return Math.ceil(clockMs(c) / 1000);
+  }
+
+  // m:ss.t tenths display under a minute (e.g. 0:47.3), plain m:ss above.
+  function fmtGameClock(c) {
+    var ms = clockMs(c);
+    if (ms < 60000) {
+      var tenths = Math.floor(ms / 100);
+      return Math.floor(tenths / 600) + ':' + String(Math.floor((tenths % 600) / 10)).padStart(2, '0') + '.' + (tenths % 10);
+    }
+    return fmt(Math.ceil(ms / 1000));
   }
 
   function paintClocks(v) {
     if (!v) return;
     var gc = v.gameClock || { seconds: 0, running: false };
     var sc = v.shotClock || { seconds: 0, running: false };
-    el.clock.textContent = fmt(clockSeconds(gc));
+    el.clock.textContent = fmtGameClock(gc);
+    el.clock.classList.toggle('tenths', clockMs(gc) < 60000);
 
     // Shot clock: dashboard toggle, plus auto-hide while parked at a full 24s.
     var scSecs = Math.max(0, clockSeconds(sc));
@@ -509,11 +530,12 @@
     overlays.on('change', draw);
 
     // Ticks the displayed clocks only; no replicant traffic while running.
+    // 100 ms so the game clock's tenths digit counts smoothly under a minute.
     setInterval(function () {
       var v = lastV;
       if (!v) return;
       if ((v.gameClock && v.gameClock.running) || (v.shotClock && v.shotClock.running)) paintClocks(v);
-    }, 250);
+    }, 100);
   } else {
     render({
       home: { name: 'HOME', abbr: 'HOME', color: '#ffffff', logo: '', score: 0, timeouts: 5, fouls: 3, bonus: true },

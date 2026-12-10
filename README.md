@@ -253,7 +253,8 @@ bundle, never inline base64. A score tap is therefore a few hundred bytes
 instead of a few hundred kilobytes.
 
 Clock state is `{seconds, running, startedAt}`. While a clock runs, dashboards
-and graphics interpolate the display locally from `startedAt`; the extension
+and graphics interpolate the display locally from `startedAt` (the game clock
+shows tenths under a minute, e.g. `0:47.3`); the extension
 writes only when a clock starts, stops, is set, or reaches zero. The extension
 stamps `startedAt` with server time when a clock starts, so a dashboard whose
 own clock is skewed cannot put the start instant in the wrong frame (which

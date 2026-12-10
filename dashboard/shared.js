@@ -79,14 +79,44 @@
   };
   // Re-measure occasionally: one tiny message, no replicant traffic.
   setInterval(function () { BB.syncClock(); }, 30000);
-  BB.clockSeconds = function (c) {
+  // Remaining time in milliseconds. The replicant stores whole seconds,
+  // but startedAt lets a running clock interpolate to ms precision locally
+  // (used for the tenths display under a minute). No replicant writes.
+  BB.clockMs = function (c) {
     if (!c) return 0;
-    const base = Math.max(0, c.seconds | 0);
-    if (!c.running) return base;
+    const baseMs = Math.max(0, c.seconds | 0) * 1000;
+    if (!c.running) return baseMs;
     const startedAt = Number(c.startedAt) || 0;
-    if (!startedAt) return base;
-    const elapsed = Math.max(0, Math.floor((BB.serverNow() - startedAt) / 1000));
-    return Math.max(0, base - elapsed);
+    if (!startedAt) return baseMs;
+    return Math.max(0, baseMs - Math.max(0, BB.serverNow() - startedAt));
+  };
+
+  // Whole-second display value. Ceiling the ms value reproduces the old
+  // floor-elapsed behaviour exactly (the displayed second ticks over at
+  // whole-second boundaries), so >= 1:00 displays are unchanged.
+  BB.clockSeconds = function (c) {
+    return Math.ceil(BB.clockMs(c) / 1000);
+  };
+
+  // Game-clock display: m:ss normally, m:ss.t (tenths) under a minute —
+  // e.g. 0:47.3 counting down, 1:00 at exactly a minute. Tenths truncate
+  // (floor), matching how a real clock digit behaves.
+  BB.fmtClock = function (c) {
+    const ms = BB.clockMs(c);
+    if (ms < 60000) {
+      const tenths = Math.floor(ms / 100);
+      return Math.floor(tenths / 600) + ':' + String(Math.floor((tenths % 600) / 10)).padStart(2, '0') + '.' + (tenths % 10);
+    }
+    return BB.fmt(Math.ceil(ms / 1000));
+  };
+
+  // Whole seconds to store when STOP freezes a running clock. Matches what
+  // the dashboard is displaying: under a minute that is the whole-second
+  // part of the tenths display (0:47.3 freezes as 47, shown after stop as
+  // 0:47.0 — no jump up); at/above a minute it is the displayed whole second.
+  BB.clockFreezeSeconds = function (c) {
+    const ms = BB.clockMs(c);
+    return ms < 60000 ? Math.floor(ms / 1000) : Math.ceil(ms / 1000);
   };
 
   BB.parseMMSS = function (str) {
