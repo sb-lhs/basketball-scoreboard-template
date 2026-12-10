@@ -29,6 +29,15 @@
   // Media-library upload ceiling; logos are stored as URLs, never base64.
   BB.MAX_LOGO_UPLOAD = 25 * 1024 * 1024;
   BB.LOGO_FOLDER = 'Basketball/Logos';
+  // Extensions the media-library accepts (keep in step with its ALLOWED_EXT).
+  // Used for explicit `accept` lists so a file picker cannot offer formats
+  // the server would reject — and so HEIC/HEIF photos from iPads are offered
+  // (they get converted to PNG in the browser, see prepareUploadFile).
+  BB.MEDIA_EXTS = { png: 1, jpg: 1, jpeg: 1, gif: 1, svg: 1, webp: 1, mp4: 1, webm: 1 };
+  BB.IMAGE_EXTS = { png: 1, jpg: 1, jpeg: 1, gif: 1, svg: 1, webp: 1 };
+  BB.MEDIA_ACCEPT = '.png,.jpg,.jpeg,.gif,.svg,.webp,.mp4,.webm';
+  BB.IMAGE_ACCEPT = '.png,.jpg,.jpeg,.gif,.svg,.webp';
+  BB.HEIC_ACCEPT = '.heic,.heif,.avif';
 
   BB.$ = function (id) { return document.getElementById(id); };
 
@@ -600,23 +609,269 @@
     reader.readAsDataURL(file);
   };
 
+  BB.fileExt = function (name) {
+    const s = String(name || '');
+    const dot = s.lastIndexOf('.');
+    return dot >= 0 ? s.slice(dot + 1).toLowerCase() : '';
+  };
+
+  // The X-Filename header must be a plain byte string. A name with spaces,
+  // accents or other non-Latin-1 characters makes fetch() throw before the
+  // request is sent — and even printable names can confuse the server's own
+  // cleanup — so normalise to [A-Za-z0-9._-] here (the server applies the
+  // same cleanup, and prefixes a unique stamp either way).
+  BB.sanitizeFilename = function (name, fallback) {
+    let s = String(name || '').replace(/^.*[\\/]/, '').replace(/[^a-zA-Z0-9._-]/g, '_');
+    s = s.replace(/_+/g, '_').replace(/^[._-]+/, '').replace(/[._-]+$/, '');
+    if (!s || s.indexOf('.') === -1) s = fallback || 'upload';
+    const dot = s.lastIndexOf('.');
+    if (dot > 0 && dot < s.length - 1) {
+      s = (s.slice(0, dot).slice(0, 50) || 'upload') + '.' + s.slice(dot + 1).toLowerCase();
+    }
+    return s;
+  };
+
+  // Images the browser can decode but the media-library cannot store as-is
+  // (HEIC/HEIF from iPhone/iPad Photos, AVIF, ...). Safari decodes HEIC
+  // natively, so these can be re-encoded through a canvas.
+  BB.isConvertibleImage = function (file) {
+    if (!file) return false;
+    const ext = BB.fileExt(file.name);
+    if (BB.MEDIA_EXTS[ext]) return false;
+    const type = String(file.type || '').toLowerCase();
+    if (type.indexOf('image/') !== 0) return false;
+    return true;
+  };
+
+  BB.convertImageToPng = function (file, cb) {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    let settled = false;
+    function done(err, out) {
+      if (settled) return;
+      settled = true;
+      try { URL.revokeObjectURL(url); } catch (e) {}
+      cb(err, out);
+    }
+    img.onload = function () {
+      try {
+        const maxDim = 2560;
+        const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+        const w = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+        const h = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        canvas.toBlob(function (blob) {
+          if (!blob) { done('Could not convert this image in the browser. Export it as JPG or PNG and try again.'); return; }
+          const base = BB.sanitizeFilename(String(file.name || 'photo').replace(/\.[^.]*$/, ''), 'photo');
+          done(null, new File([blob], base + '.png', { type: 'image/png', lastModified: Date.now() }));
+        }, 'image/png');
+      } catch (e) {
+        done('Could not convert this image in the browser. Export it as JPG or PNG and try again.');
+      }
+    };
+    img.onerror = function () {
+      done('This image format cannot be read here. Export it as JPG or PNG and try again.');
+    };
+    img.src = url;
+  };
+
+  // Hand the upload pipeline a file it can store: pass supported formats
+  // (incl. JPG) through unchanged, convert decodable-but-unsupported
+  // images (HEIC etc.) to PNG. cb(errorMessage|null, file).
+  BB.prepareUploadFile = function (file, cb) {
+    if (!file) { cb('No file selected.'); return; }
+    if (BB.isConvertibleImage(file)) { BB.convertImageToPng(file, cb); return; }
+    cb(null, file);
+  };
+
+  function mediaAccepts(file, kind) {
+    if (!file) return false;
+    const ext = BB.fileExt(file.name);
+    const type = String(file.type || '').toLowerCase();
+    if (kind === 'image') {
+      if (BB.IMAGE_EXTS[ext]) return true;
+      if (type.indexOf('image/') === 0) return true; // incl. HEIC, converted later
+      return false;
+    }
+    // 'media' (default): images plus MP4/WebM
+    if (BB.MEDIA_EXTS[ext]) return true;
+    if (type.indexOf('image/') === 0) return true;
+    if (type === 'video/mp4' || type === 'video/webm') return true;
+    return false;
+  }
+  BB.mediaAccepts = mediaAccepts;
+
   // Upload a file to the shared media-library and hand back its /media URL.
   // Logos must live on disk, not inside the replicant: a 200 KB base64 image
   // used to be rebroadcast to every dashboard and OBS source on every change.
+  // cb(url|null, errorMessage|null) — the message says *why* it failed
+  // (unsupported type, over 25 MB, ...) instead of a bare "Upload failed".
   BB.uploadMedia = function (file, folder, cb) {
-    const name = String((file && file.name) || 'upload');
-    fetch('/media/upload', {
-      method: 'POST',
-      headers: { 'X-Filename': name, 'X-Folder': folder || BB.LOGO_FOLDER },
-      body: file
-    }).then(function (r) {
-      if (!r.ok) throw new Error('upload failed: ' + r.status);
-      return r.json();
-    }).then(function (d) {
-      cb(d && d.url ? d.url : '');
-    }).catch(function () {
-      cb('');
+    BB.prepareUploadFile(file, function (err, prepared) {
+      if (err || !prepared) { cb('', err || 'Could not read that file.'); return; }
+      if (prepared.size > BB.MAX_LOGO_UPLOAD) { cb('', '"' + prepared.name + '" is over the 25 MB limit.'); return; }
+      const name = BB.sanitizeFilename(prepared.name);
+      fetch('/media/upload', {
+        method: 'POST',
+        headers: { 'X-Filename': name, 'X-Folder': folder || BB.LOGO_FOLDER },
+        body: prepared
+      }).then(function (r) {
+        if (!r.ok) {
+          return r.json().catch(function () { return {}; }).then(function (d) {
+            const code = d && d.error;
+            let msg = 'Upload failed (HTTP ' + r.status + ').';
+            if (r.status === 413 || code === 'size') msg = '"' + prepared.name + '" is over the 25 MB limit.';
+            else if (code === 'filename') msg = 'The media library cannot store "' + prepared.name + '". Use PNG, JPG, GIF, SVG, WebP, MP4 or WebM.';
+            throw new Error(msg);
+          });
+        }
+        return r.json();
+      }).then(function (d) {
+        cb(d && d.url ? d.url : '', d && d.url ? null : 'Upload failed: no URL returned.');
+      }).catch(function (e) {
+        cb('', (e && e.message) || 'Upload failed.');
+      });
     });
+  };
+
+  // Upload several files one at a time (a big parallel burst can stall the
+  // LAN dashboard). cb([{name, url, error}]) with one entry per input file.
+  BB.uploadFiles = function (files, folder, cb) {
+    const list = Array.prototype.slice.call(files || []);
+    const results = [];
+    (function next() {
+      if (!list.length) { cb(results); return; }
+      const f = list.shift();
+      BB.uploadMedia(f, folder, function (url, err) {
+        results.push({ name: String((f && f.name) || 'file'), url: url || '', error: err || null });
+        next();
+      });
+    })();
+  };
+
+  // ---- drag-and-drop upload zones ----------------------------------------
+  // Shared <style> for drop highlights / armed two-tap buttons, injected once
+  // so every dashboard that loads shared.js gets the same affordances.
+  (function () {
+    if (document.getElementById('bb-drop-style')) return;
+    const st = document.createElement('style');
+    st.id = 'bb-drop-style';
+    st.textContent =
+      '.bb-drop-over{outline:3px dashed #3b82f6 !important;outline-offset:-6px;background:rgba(59,130,246,.14) !important;}' +
+      '.bb-armed{background:#ef4444 !important;color:#fff !important;border-color:#ef4444 !important;}';
+    (document.head || document.documentElement).appendChild(st);
+  })();
+
+  function isFileDrag(e) {
+    try { return !!(e.dataTransfer && e.dataTransfer.types && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') !== -1); }
+    catch (err) { return false; }
+  }
+
+  // A stray file drop anywhere in a dashboard must never navigate the panel
+  // away to the dropped file.
+  (function () {
+    ['dragover', 'drop'].forEach(function (type) {
+      window.addEventListener(type, function (e) { if (isFileDrag(e)) e.preventDefault(); });
+    });
+  })();
+
+  // BB.makeDropZone(el, {folder, accept, onUrls, onError})
+  //   folder:  string, or a function returning the folder at drop time
+  //   accept:  'image' (default) or 'media' (images + mp4/webm)
+  //   onUrls:  function(urls, files) — called once, with the successful URLs
+  //   onError: function(message)     — per rejected/failed file (optional)
+  BB.makeDropZone = function (el, opts) {
+    if (!el || !opts || typeof opts.onUrls !== 'function') return null;
+    const kind = opts.accept === 'media' ? 'media' : 'image';
+    let depth = 0;
+    function clearHi() { depth = 0; el.classList.remove('bb-drop-over'); }
+    el.addEventListener('dragenter', function (e) {
+      if (!isFileDrag(e)) return;
+      depth++;
+      el.classList.add('bb-drop-over');
+    });
+    el.addEventListener('dragover', function (e) {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      try { e.dataTransfer.dropEffect = 'copy'; } catch (err) {}
+      if (!el.classList.contains('bb-drop-over')) el.classList.add('bb-drop-over');
+    });
+    el.addEventListener('dragleave', function (e) {
+      if (!isFileDrag(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (!depth) el.classList.remove('bb-drop-over');
+    });
+    el.addEventListener('dragend', clearHi);
+    el.addEventListener('drop', function (e) {
+      const files = e.dataTransfer && e.dataTransfer.files ? Array.prototype.slice.call(e.dataTransfer.files) : [];
+      clearHi();
+      if (!files.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const accepted = [];
+      files.forEach(function (f) {
+        if (mediaAccepts(f, kind)) accepted.push(f);
+        else if (opts.onError) opts.onError('Skipped "' + f.name + '" — ' + (kind === 'image' ? 'images only (PNG, JPG, GIF, SVG, WebP).' : 'use PNG, JPG, GIF, SVG, WebP, MP4 or WebM.'));
+      });
+      if (!accepted.length) return;
+      const folder = typeof opts.folder === 'function' ? opts.folder() : opts.folder;
+      BB.uploadFiles(accepted, folder, function (results) {
+        const urls = [];
+        results.forEach(function (r) {
+          if (r.url) urls.push(r.url);
+          else if (opts.onError) opts.onError(r.error || ('Upload failed for "' + r.name + '".'));
+        });
+        if (urls.length) opts.onUrls(urls, accepted);
+      });
+    });
+    return el;
+  };
+
+  // ---- two-tap confirm -----------------------------------------------------
+  // Native confirm() is unreliable inside dashboard iframes on some tablets
+  // (the tap appears to do nothing, so deletes look broken). BB.twoTapConfirm
+  // arms the button in place — first tap turns it into "SURE?", second tap
+  // runs the action; any other tap, or 3.5 s passing, disarms it.
+  let armedBtn = null;
+  let armedLabel = '';
+  let armedTimer = null;
+  function disarmBtn() {
+    if (armedBtn) {
+      armedBtn.textContent = armedLabel;
+      armedBtn.classList.remove('bb-armed');
+      armedBtn.removeAttribute('data-armed');
+    }
+    armedBtn = null;
+    armedLabel = '';
+    if (armedTimer) { clearTimeout(armedTimer); armedTimer = null; }
+  }
+  document.addEventListener('click', function (e) {
+    if (armedBtn && e.target !== armedBtn && !armedBtn.contains(e.target)) disarmBtn();
+  }, true);
+
+  BB.twoTapConfirm = function (btn, fn, armLabel) {
+    if (!btn || typeof fn !== 'function') return btn;
+    btn.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (btn.getAttribute('data-armed') === '1') {
+        disarmBtn();
+        fn(e);
+      } else {
+        disarmBtn();
+        armedBtn = btn;
+        armedLabel = btn.textContent;
+        btn.setAttribute('data-armed', '1');
+        btn.classList.add('bb-armed');
+        btn.textContent = armLabel || 'SURE?';
+        armedTimer = setTimeout(disarmBtn, 3500);
+      }
+    });
+    return btn;
   };
 
   BB.isInlineData = function (u) {

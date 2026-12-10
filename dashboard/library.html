@@ -142,6 +142,8 @@
   .mfolder .ic { font-size:30px; }
   .crumbs { display:flex; align-items:center; gap:4px; flex-wrap:wrap; margin-bottom:8px; }
   .crumbs button { border:0; background:transparent; color:var(--accent); font-size:12px; font-weight:700; padding:2px 4px; }
+  .dropHint { font-size:11px; color:var(--mut); margin:2px 0 8px; }
+  .tcLogo.bb-drop-over, .thumb.bb-drop-over { outline-offset:-3px; }
 
   .logTable { width:100%; border-collapse:collapse; font-size:12px; }
   .logTable th { text-align:left; font-size:9px; letter-spacing:1.2px; color:var(--mut); padding:6px; border-bottom:1px solid var(--line); }
@@ -254,14 +256,15 @@
   <section class="section" id="tab-media">
     <div class="card">
       <h2>Media library</h2>
-      <p class="note">Shared across every sport. Images and MP4/WebM. Max upload 25 MB. Player photos should be transparent PNG/WebP cutouts for the splash; team logos can be PNG/SVG or a looping video.</p>
+      <p class="note">Shared across every sport. Images and MP4/WebM. Max upload 25 MB. JPG logos/photos work, and HEIC photos from iPad Photos are converted automatically. Player photos should be transparent PNG/WebP cutouts for the splash; team logos can be PNG/SVG or a looping video. You can also drag files from your device onto any folder, file grid, logo, photo or URL field in the Library to upload them.</p>
       <div class="crumbs" id="mCrumbs"></div>
       <div class="row">
         <input id="mFolderName" type="text" placeholder="New folder name" style="min-width:180px">
         <button class="btn" id="mFolderBtn">CREATE FOLDER</button>
-        <input id="mFiles" type="file" multiple accept="image/*,video/*,.mp4,.webm">
+        <input id="mFiles" type="file" multiple accept=".png,.jpg,.jpeg,.gif,.svg,.webp,.mp4,.webm,.heic,.heif,.avif">
         <button class="btn primary" id="mUploadBtn">UPLOAD HERE</button>
       </div>
+      <div class="dropHint">Tip: drag &amp; drop files onto the folders or files below to upload them there (or onto a team logo, player photo or URL field elsewhere in the Library).</div>
       <div class="row">
         <div><label>Assign team logo to</label><select id="mTeamSelect" style="min-width:220px"></select></div>
         <div><label>Assign player photo to</label><select id="mPlayerSelect" style="min-width:280px"></select></div>
@@ -563,7 +566,7 @@
       const isActiveHome = t.id === roster.activeHome;
       const isActiveAway = t.id === roster.activeAway;
       card.innerHTML =
-        '<div class="tcHead">' +
+        '<div class="tcHead" data-logo-zone title="Drop a logo file here">' +
           '<div class="tcLogo" data-logo></div>' +
           '<div style="min-width:0"><div class="tcTitle">' + BB.esc(t.name) + '</div><div class="tcSub">' +
             (t.home ? 'HOME' : 'AWAY') + ' · ' + (t.players || []).length + ' PLAYERS' +
@@ -581,9 +584,9 @@
           '<label class="check"><input type="checkbox" data-field="home"' + (t.home ? ' checked' : '') + '> Home team</label>' +
         '</div>' +
         '<div class="field"><label>Logo URL</label><input type="text" data-field="logo" placeholder="/media/file/... or https://..." value="' + BB.esc(t.logo || '') + '"></div>' +
-        '<div class="row">' +
+        '<div class="row" data-logo-zone>' +
           '<button class="btn" data-act="pick-logo">LOGO FROM MEDIA</button>' +
-          '<input type="file" accept="image/*" data-logo-file style="max-width:170px">' +
+          '<input type="file" accept=".png,.jpg,.jpeg,.gif,.svg,.webp,.mp4,.webm,.heic,.heif,.avif" data-logo-file style="max-width:170px">' +
         '</div>' +
         '<div class="row">' +
           '<button class="btn gold" data-act="set-home">SET HOME</button>' +
@@ -595,17 +598,31 @@
       logoFile.addEventListener('change', function () {
         const f = logoFile.files[0];
         if (!f) return;
-        if (!f.type || f.type.indexOf('image/') !== 0) { toast('Logo must be an image (or use a media video URL).', 'bad'); return; }
-        if (f.size > BB.MAX_LOGO_UPLOAD) { toast('Logo image too big — 25 MB max.', 'bad'); return; }
+        // JPG and the other media-library formats pass through; HEIC/HEIF
+        // photos are converted to PNG inside uploadMedia. The old
+        // `f.type`-starts-with-"image/" check rejected files whose type was
+        // empty or unusual even though the server would have accepted them.
         // Store the file in the media library and keep only its URL in the
         // replicant. A base64 logo used to be rebroadcast to every dashboard
         // and OBS source on every score change.
         toast('Uploading logo…');
-        BB.uploadMedia(f, BB.LOGO_FOLDER, function (url) {
-          if (!url) { toast('Upload failed. Use Media to upload, then Pick logo.', 'bad'); return; }
+        BB.uploadMedia(f, BB.LOGO_FOLDER, function (url, err) {
+          logoFile.value = '';
+          if (!url) { toast(err || 'Logo upload failed. Use Media to upload, then Pick logo.', 'bad'); return; }
           commitRoster(function (r) { if (r.teams[t.id]) r.teams[t.id].logo = url; });
           toast('Logo uploaded.', 'good');
-          logoFile.value = '';
+        });
+      });
+      // Drag a logo file onto the card header / logo row to upload + set it.
+      card.querySelectorAll('[data-logo-zone]').forEach(function (zone) {
+        BB.makeDropZone(zone, {
+          folder: BB.LOGO_FOLDER,
+          accept: 'media',
+          onError: function (m) { toast(m, 'bad'); },
+          onUrls: function (urls) {
+            commitRoster(function (r) { if (r.teams[t.id]) r.teams[t.id].logo = urls[0]; });
+            toast('Logo uploaded.', 'good');
+          }
         });
       });
       card.querySelector('[data-act="pick-logo"]').addEventListener('click', function () {
@@ -616,7 +633,7 @@
       });
       card.querySelector('[data-act="set-home"]').addEventListener('click', function () { assignTeam('home', t.id); });
       card.querySelector('[data-act="set-away"]').addEventListener('click', function () { assignTeam('away', t.id); });
-      card.querySelector('[data-act="delete"]').addEventListener('click', function () { deleteTeam(t.id); });
+      BB.twoTapConfirm(card.querySelector('[data-act="delete"]'), function () { deleteTeam(t.id); }, 'SURE?');
       box.appendChild(card);
     });
   }
@@ -657,7 +674,8 @@
   function deleteTeam(id) {
     if (!roster || !roster.teams[id]) return;
     const t = roster.teams[id];
-    if (!confirm('Delete "' + t.name + '" and its whole roster? This cannot be undone here.')) return;
+    // (Confirmed inline by the two-tap DELETE button — no confirm() dialog,
+    // which is unreliable in dashboard iframes on some tablets.)
     commitRoster(function (r) {
       delete r.teams[id];
       if (r.activeHome === id) r.activeHome = '';
@@ -779,6 +797,18 @@
           ' &nbsp;|&nbsp; SEASON: ' + seasonMin + ' MIN · ' + mpg + ' MPG' +
           ' &nbsp;|&nbsp; PHOTO: ' + (p.photo ? 'set' : 'none') + '</div>';
       BB.setMedia(row.querySelector('[data-thumb]'), p.photo);
+      BB.makeDropZone(row.querySelector('[data-thumb]'), {
+        folder: 'Basketball/Players',
+        accept: 'image',
+        onError: function (m) { toast(m, 'bad'); },
+        onUrls: function (urls) {
+          commitRoster(function (r) {
+            const pl = (r.teams[selectedTeamId].players || []).find(function (x) { return x.id === p.id; });
+            if (pl) pl.photo = urls[0];
+          });
+          toast('Player photo set.', 'good');
+        }
+      });
       row.querySelectorAll('[data-pfield]').forEach(function (inp) {
         inp.addEventListener('change', function () {
           const field = inp.dataset.pfield;
@@ -835,14 +865,14 @@
           toast('Player photo set.', 'good');
         });
       });
-      row.querySelector('[data-pact="delete"]').addEventListener('click', function () {
-        if (!confirm('Delete ' + (p.name || 'this player') + '?')) return;
+      BB.twoTapConfirm(row.querySelector('[data-pact="delete"]'), function () {
         commitRoster(function (r) {
           const t = r.teams[selectedTeamId];
           if (!t) return;
           t.players = (t.players || []).filter(function (x) { return x.id !== p.id; });
           t.startingFive = (Array.isArray(t.startingFive) ? t.startingFive : []).filter(function (id) { return id !== p.id; });
         });
+        toast('Player deleted.', 'good');
       });
       box.appendChild(row);
     });
@@ -889,6 +919,15 @@
       toast('Photo URL filled in.', 'good');
     });
   });
+  BB.makeDropZone($('newPlayerPhoto'), {
+    folder: 'Basketball/Players',
+    accept: 'image',
+    onError: function (m) { toast(m, 'bad'); },
+    onUrls: function (urls) {
+      $('newPlayerPhoto').value = urls[0];
+      toast('Photo uploaded.', 'good');
+    }
+  });
 
   // ---------- splash config ------------------------------------------------
   function renderSplash() {
@@ -912,6 +951,15 @@
   $('splashBgDefault').addEventListener('click', function () { $('splashBg').value = BB.SPLASH_BG; saveCfg(); });
   $('splashBgPick').addEventListener('click', function () {
     openMediaPicker('Pick a splash background', function (url) { $('splashBg').value = url; saveCfg(); });
+  });
+  BB.makeDropZone($('splashBg'), {
+    folder: 'Basketball/Backgrounds',
+    accept: 'image',
+    onError: function (m) { toast(m, 'bad'); },
+    onUrls: function (urls) {
+      $('splashBg').value = urls[0];
+      saveCfg();
+    }
   });
   $('splashClear').addEventListener('click', function () {
     if (psRep.value) psRep.value = Object.assign({}, psRep.value, { visible: false });
@@ -1001,8 +1049,7 @@
           logRep.value = next;
         });
       });
-      tr.querySelector('[data-log-del]').addEventListener('click', function () {
-        if (!confirm('Delete this game log entry?')) return;
+      BB.twoTapConfirm(tr.querySelector('[data-log-del]'), function () {
         const next = BB.clone(logRep.value);
         next.games = (next.games || []).filter(function (x) { return x.id !== g.id; });
         logRep.value = next;
@@ -1080,7 +1127,8 @@
       actions.forEach(function (a) {
         const b = document.createElement('button');
         b.textContent = a.label;
-        b.addEventListener('click', a.fn);
+        if (a.confirm) BB.twoTapConfirm(b, a.fn);
+        else b.addEventListener('click', a.fn);
         ops.appendChild(b);
       });
       card.appendChild(ops);
@@ -1102,17 +1150,28 @@
         el.innerHTML = '<div class="ic">&#128193;</div><div class="meta">' + BB.esc(name) + '</div>';
         const target = mediaFolder ? mediaFolder + '/' + name : name;
         el.addEventListener('click', function () { loadMedia(target); });
+        BB.makeDropZone(el, {
+          folder: target,
+          accept: 'media',
+          onError: function (m) { toast(m, 'bad'); },
+          onUrls: function (urls) {
+            loadMedia(mediaFolder);
+            toast('Uploaded ' + urls.length + ' file' + (urls.length > 1 ? 's' : '') + ' to ' + name + '.', 'good');
+          }
+        });
         const del = document.createElement('button');
         del.textContent = 'DELETE';
         del.style.cssText = 'margin:6px auto 0;padding:3px 8px;font-size:10px;border-radius:6px;border:1px solid var(--bad);color:var(--bad);background:transparent;display:block';
-        del.addEventListener('click', function (e) {
-          e.stopPropagation();
-          if (!confirm('Delete folder "' + name + '" and everything inside it?')) return;
+        BB.twoTapConfirm(del, function () {
           const enc = target.split('/').map(encodeURIComponent).join('/');
           fetch('/media/folder/' + enc, { method: 'DELETE' }).then(function (r) {
-            if (!r.ok) throw new Error('bad');
+            if (!r.ok) {
+              return r.json().catch(function () { return {}; }).then(function (d) {
+                throw new Error('HTTP ' + r.status + (d && d.error ? ' (' + d.error + ')' : ''));
+              });
+            }
             loadMedia(mediaFolder); toast('Folder deleted.', 'good');
-          }).catch(function () { toast('Could not delete folder.', 'bad'); });
+          }).catch(function (e) { toast('Could not delete folder: ' + e.message, 'bad'); });
         });
         el.appendChild(del);
         fg.appendChild(el);
@@ -1151,13 +1210,16 @@
               if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(full).then(function () { toast('Copied.'); }).catch(function () { prompt('Copy this link:', full); });
               else prompt('Copy this link:', full);
             } },
-          { label: 'Delete', fn: function () {
-              if (!confirm('Delete "' + f.name + '" from the media library?')) return;
+          { label: 'Delete', confirm: true, fn: function () {
               const rel = f.url.replace('/media/file/', '');
               fetch('/media/file/' + rel, { method: 'DELETE' }).then(function (r) {
-                if (!r.ok) throw new Error('bad');
+                if (!r.ok) {
+                  return r.json().catch(function () { return {}; }).then(function (d) {
+                    throw new Error('HTTP ' + r.status + (d && d.error ? ' (' + d.error + ')' : ''));
+                  });
+                }
                 loadMedia(mediaFolder); toast('File deleted.', 'good');
-              }).catch(function () { toast('Could not delete file.', 'bad'); });
+              }).catch(function (e) { toast('Could not delete "' + f.name + '": ' + e.message, 'bad'); });
             } }
         ]));
       });
@@ -1200,20 +1262,29 @@
     const files = $('mFiles').files;
     if (!files.length) { toast('Choose files first.', 'bad'); return; }
     const list = Array.prototype.slice.call(files);
-    let done = 0, failed = 0;
-    const next = function () {
-      if (!list.length) {
-        $('mFiles').value = '';
-        loadMedia(mediaFolder);
-        toast('Uploaded ' + done + (failed ? ', ' + failed + ' rejected' : '') + '.', failed ? 'bad' : 'good');
-        return;
-      }
-      const file = list.shift();
-      fetch('/media/upload', { method: 'POST', headers: { 'X-Filename': file.name, 'X-Folder': mediaFolder }, body: file })
-        .then(function (r) { if (r.ok) done++; else failed++; next(); })
-        .catch(function () { failed++; next(); });
-    };
-    next();
+    toast('Uploading ' + list.length + ' file' + (list.length > 1 ? 's' : '') + '…');
+    BB.uploadFiles(list, mediaFolder, function (results) {
+      let done = 0;
+      const errs = [];
+      results.forEach(function (r) { if (r.url) done++; else errs.push(r.error || ('"' + r.name + '" rejected')); });
+      $('mFiles').value = '';
+      loadMedia(mediaFolder);
+      if (errs.length) toast(errs[0] + (errs.length > 1 ? ' (+' + (errs.length - 1) + ' more)' : ''), 'bad');
+      else toast('Uploaded ' + done + ' file' + (done === 1 ? '' : 's') + '.', 'good');
+    });
+  });
+
+  // Drop zones for the Media tab: anywhere in the tab uploads into the folder
+  // being browsed; dropping on a folder card uploads into that folder (wired
+  // in loadMedia, and it stops propagation so the tab zone does not also fire).
+  BB.makeDropZone($('tab-media'), {
+    folder: function () { return mediaFolder; },
+    accept: 'media',
+    onError: function (m) { toast(m, 'bad'); },
+    onUrls: function (urls) {
+      loadMedia(mediaFolder);
+      toast('Uploaded ' + urls.length + ' file' + (urls.length > 1 ? 's' : '') + '.', 'good');
+    }
   });
 
   // media picker
@@ -1238,6 +1309,15 @@
         el.innerHTML = '<div class="ic">&#128193;</div><div class="meta">' + BB.esc(name) + '</div>';
         const target = pickFolder ? pickFolder + '/' + name : name;
         el.addEventListener('click', function () { loadPicker(target); });
+        BB.makeDropZone(el, {
+          folder: target,
+          accept: 'media',
+          onError: function (m) { toast(m, 'bad'); },
+          onUrls: function (urls) {
+            loadPicker(pickFolder);
+            toast('Uploaded ' + urls.length + ' file' + (urls.length > 1 ? 's' : '') + ' to ' + name + '.', 'good');
+          }
+        });
         box.appendChild(el);
       });
       d.files.forEach(function (f) {
@@ -1248,6 +1328,17 @@
       });
     }).catch(function () { toast('Media library unreachable.', 'bad'); });
   }
+  // Dropping a file anywhere in the picker uploads it into the folder being
+  // browsed (folder cards above take precedence for their own folder).
+  BB.makeDropZone($('mediaModal').querySelector('.modalBox'), {
+    folder: function () { return pickFolder; },
+    accept: 'media',
+    onError: function (m) { toast(m, 'bad'); },
+    onUrls: function (urls) {
+      loadPicker(pickFolder);
+      toast('Uploaded ' + urls.length + ' file' + (urls.length > 1 ? 's' : '') + '. Pick one to use it.', 'good');
+    }
+  });
   $('mediaClose').addEventListener('click', function () { $('mediaModal').classList.remove('open'); });
   $('mediaModal').addEventListener('click', function (e) { if (e.target === $('mediaModal')) $('mediaModal').classList.remove('open'); });
 
@@ -1305,6 +1396,15 @@
       $('brandImg').value = url;
       saveBranding();
     });
+  });
+  BB.makeDropZone($('brandImg'), {
+    folder: 'Basketball/Logos',
+    accept: 'image',
+    onError: function (m) { toast(m, 'bad'); },
+    onUrls: function (urls) {
+      $('brandImg').value = urls[0];
+      saveBranding();
+    }
   });
   $('brandImgClear').addEventListener('click', function () {
     $('brandImg').value = '';
