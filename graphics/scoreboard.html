@@ -306,7 +306,7 @@
     // colour. Saturated light colours (pastels) are unaffected, and the
     // heavy text shadows keep white lettering readable on the lightening.
     var cap = maxL;
-    if (hsl[2] > 0.8 && hsl[1] < 0.3) cap = Math.min(0.88, maxL + 0.25);
+    if (hsl[2] > 0.8 && hsl[1] < 0.3) cap = Math.min(0.94, maxL + 0.35);
     return hslToHex(hsl[0], Math.min(1, hsl[1] * (satMul || 1)), Math.min(hsl[2], cap));
   }
 
