@@ -335,7 +335,7 @@
 
   // ---- CSV ----------------------------------------------------------------
   function normHeader(h) {
-    return String(h || '').trim().toLowerCase().replace(/[\s_]+/g, '');
+    return String(h || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
   }
 
   BB.parseCSV = function (text) {
@@ -430,7 +430,7 @@
     const cTeam = col('team', 'teamname');
     const cPlayer = col('player', 'name', 'playername');
     const cNumber = col('number', 'num', 'jersey', 'jerseynumber');
-    const cPos = col('position', 'pos');
+    const cPos = col('position', 'pos', 'playerposition');
     const cGames = col('games', 'gp', 'g');
     const cPts = col('points', 'pts', 'seasonpoints', 'totalpoints');
     const cReb = col('rebounds', 'reb', 'seasonrebounds', 'totalrebounds');
@@ -497,6 +497,12 @@
       }
       const games = num(cell(cGames));
       const p = player;
+      // A position in the CSV updates the roster position — for matched
+      // players as well as newly created ones (blankPlayer already set it
+      // in the creation branch). An empty/missing cell leaves the existing
+      // position alone, so CSVs without a position column never blank them.
+      const posValue = cell(cPos);
+      if (posValue) p.position = posValue;
       p.season = p.season || BB.blankSeason();
       if (games != null) p.season.games = Math.max(0, Math.round(games));
 

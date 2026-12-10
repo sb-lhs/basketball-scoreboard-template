@@ -240,14 +240,14 @@
     </div>
     <div class="card">
       <h2>CSV import (overwrite)</h2>
-      <p class="note">Header must include <b>team</b> plus <b>player</b> and/or <b>number</b>. Optional columns: <b>games/gp</b>, <b>points/pts</b>, <b>rebounds/reb</b>, <b>assists/ast</b>, <b>minutes/min</b>, or averages <b>ppg</b>, <b>rpg</b>, <b>apg</b>, <b>mpg</b>. Minutes may be decimal. Matched players are overwritten (safe to re-import). Teams are matched by name or abbreviation, then players by jersey number, then exact name. If a row’s player isn’t on the team yet, a new player is created from that row (name, number and position if present) — rows for unknown teams, or with a number but no name, are skipped and listed.</p>
+      <p class="note">Header must include <b>team</b> plus <b>player</b> and/or <b>number</b>. Optional columns: <b>position</b>, <b>games/gp</b>, <b>points/pts</b>, <b>rebounds/reb</b>, <b>assists/ast</b>, <b>minutes/min</b>, or averages <b>ppg</b>, <b>rpg</b>, <b>apg</b>, <b>mpg</b>. Minutes may be decimal. A position in the CSV sets the player’s roster position (blank cells leave it alone). Matched players are overwritten (safe to re-import). Teams are matched by name or abbreviation, then players by jersey number, then exact name. If a row’s player isn’t on the team yet, a new player is created from that row (name, number and position if present) — rows for unknown teams, or with a number but no name, are skipped and listed.</p>
       <div class="row">
         <input id="csvFile" type="file" accept=".csv,text/csv">
         <button class="btn" id="csvLoadFile">LOAD FILE INTO BOX</button>
         <span class="spacer"></span>
         <button class="btn primary" id="importCsvBtn">IMPORT &amp; OVERWRITE</button>
       </div>
-      <textarea id="csvText" placeholder="team,player,number,games,points,rebounds,assists,minutes&#10;Home,Player One,23,12,184,44,61,312.5"></textarea>
+      <textarea id="csvText" placeholder="team,player,number,position,games,points,rebounds,assists,minutes&#10;Home,Player One,23,G,12,184,44,61,312.5"></textarea>
       <div class="report" id="csvReport"></div>
     </div>
   </section>
