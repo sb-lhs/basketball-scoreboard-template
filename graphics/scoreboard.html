@@ -474,11 +474,18 @@
     var overlays = nodecg.Replicant('overlays');
     var lastKey = '';
 
-    if (nodecg.sendMessage) {
-      nodecg.sendMessage('bb:time', function (t) {
-        if (typeof t === 'number' && isFinite(t)) clockOffset = Date.now() - t;
+    // NodeCG acks are error-first: server `ack(null, serverTime)`,
+    // client `(err, serverTime)`. Offset from the round-trip midpoint.
+    function syncClock() {
+      if (!nodecg.sendMessage) return;
+      var t0 = Date.now();
+      nodecg.sendMessage('bb:time', function (err, serverTime) {
+        if (err || typeof serverTime !== 'number' || !isFinite(serverTime)) return;
+        clockOffset = Math.round((t0 + Date.now()) / 2) - serverTime;
       });
     }
+    syncClock();
+    setInterval(syncClock, 30000);
 
     var draw = function () {
       var v = rep.value;

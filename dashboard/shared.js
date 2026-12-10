@@ -51,16 +51,25 @@
 
   // Authoritative clock value. While running, every client derives the same
   // display from `seconds` + `startedAt`; no per-second replicant write.
-  // `clockOffset` (client wall clock minus server wall clock) is measured once
-  // with a round-trip so a skewed machine still shows the right time.
+  // `startedAt` is stamped by the extension in server time when a clock
+  // starts. `clockOffset` (client wall clock minus server wall clock) is
+  // measured with a round-trip so a skewed machine still shows the right
+  // time; NodeCG acks are error-first: server `ack(null, serverTime)`,
+  // client callback `(err, serverTime)`.
   BB.clockOffset = 0;
   BB.serverNow = function () { return Date.now() - BB.clockOffset; };
   BB.syncClock = function () {
     if (!window.nodecg || !nodecg.sendMessage) return;
-    nodecg.sendMessage('bb:time', function (t) {
-      if (typeof t === 'number' && Number.isFinite(t)) BB.clockOffset = Date.now() - t;
+    const t0 = Date.now();
+    nodecg.sendMessage('bb:time', function (err, serverTime) {
+      if (err || typeof serverTime !== 'number' || !Number.isFinite(serverTime)) return;
+      // Midpoint of the round-trip is the instant the server saw as
+      // `serverTime`; offsetting from there halves the network error.
+      BB.clockOffset = Math.round((t0 + Date.now()) / 2) - serverTime;
     });
   };
+  // Re-measure occasionally: one tiny message, no replicant traffic.
+  setInterval(function () { BB.syncClock(); }, 30000);
   BB.clockSeconds = function (c) {
     if (!c) return 0;
     const base = Math.max(0, c.seconds | 0);
@@ -253,7 +262,8 @@
     if (BB.lineupIds(game, side).indexOf(id) === -1) return secs;
     const start = game && Number(game.accrualStartedAt) || 0;
     if (!start) return secs;
-    secs += Math.max(0, Math.floor((Date.now() - start) / 1000));
+    // accrualStartedAt is in server time (stamped by the extension).
+    secs += Math.max(0, Math.floor((BB.serverNow() - start) / 1000));
     return secs;
   };
 

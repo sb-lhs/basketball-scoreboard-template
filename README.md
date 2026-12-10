@@ -253,11 +253,15 @@ bundle, never inline base64. A score tap is therefore a few hundred bytes
 instead of a few hundred kilobytes.
 
 Clock state is `{seconds, running, startedAt}`. While a clock runs, dashboards
-and graphics interpolate the display locally from the server-side `startedAt`;
-the extension writes only when a clock starts, stops, is set, or reaches zero.
+and graphics interpolate the display locally from `startedAt`; the extension
+writes only when a clock starts, stops, is set, or reaches zero. The extension
+stamps `startedAt` with server time when a clock starts, so a dashboard whose
+own clock is skewed cannot put the start instant in the wrong frame (which
+would leave other clocks static at the start value and make STOP jump back).
 Stopping freezes the current value into `seconds`, so every dashboard and OBS
 source shows the same stopped time. Clients measure a one-round-trip offset
-(`bb:time`) so a machine with a skewed clock still tracks the server.
+(`bb:time`, error-first ack) so a machine with a skewed clock still tracks the
+server.
 
 On upgrade from the merged `bb` layout, the extension copies the old sections
 into the new replicants once at boot (tracked by `meta.splitVersion`), then

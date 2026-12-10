@@ -600,6 +600,7 @@ module.exports = function (nodecg) {
   }
 
   let lastGameRunning = !!(rep.value && rep.value.gameClock && rep.value.gameClock.running);
+  let lastShotRunning = !!(rep.value && rep.value.shotClock && rep.value.shotClock.running);
   // The on-court five, as last seen by the extension. A dashboard substitution
   // changes `game.lineup`; the handler below credits the old five up to now.
   let lastLineup = normaliseLineup(gameRep.value && gameRep.value.lineup);
@@ -637,7 +638,42 @@ module.exports = function (nodecg) {
   rep.on('change', (nv) => {
     if (!nv) return;
 
-    const running = !!(nv.gameClock && nv.gameClock.running);
+    // The extension owns `startedAt`. A dashboard writes its estimate of
+    // server time when it presses START, but a skewed dashboard clock would
+    // put `startedAt` in the wrong frame: every other clock (and this
+    // extension's expiry timer) would then see elapsed clamped at 0 —
+    // static at the start value — and a later STOP would freeze that wrong
+    // frame, jumping the clock back. Restamp with server time on the
+    // stopped->running transition (and whenever a running clock arrives
+    // with no startedAt); the stamped write re-enters this handler with the
+    // trackers already updated, so it cannot loop.
+    const gameRunningNow = !!(nv.gameClock && nv.gameClock.running);
+    const shotRunningNow = !!(nv.shotClock && nv.shotClock.running);
+    let stamped = null;
+    for (const [key, wasRunning, isRunning] of [
+      ['gameClock', lastGameRunning, gameRunningNow],
+      ['shotClock', lastShotRunning, shotRunningNow]
+    ]) {
+      const c = nv[key];
+      if (!c || !isRunning) continue;
+      if (!wasRunning || !Number(c.startedAt)) {
+        stamped = stamped || { ...nv };
+        stamped[key] = { seconds: Math.max(0, c.seconds | 0), running: true, startedAt: Date.now() };
+      }
+    }
+    if (stamped) {
+      if (gameRunningNow && !lastGameRunning) {
+        const g = copy(gameRep.value) || defaultGame();
+        g.accrualStartedAt = stamped.gameClock.startedAt;
+        gameRep.value = g;
+      }
+      lastGameRunning = gameRunningNow;
+      lastShotRunning = shotRunningNow;
+      rep.value = stamped;
+      return;
+    }
+
+    const running = gameRunningNow;
     if (running && !lastGameRunning) {
       const g = copy(gameRep.value) || defaultGame();
       g.accrualStartedAt = Number(nv.gameClock.startedAt) || Date.now();
@@ -769,16 +805,20 @@ module.exports = function (nodecg) {
     rep.value.shotClock = { seconds: 24, running: false, startedAt: 0 };
   });
 
-  nodecg.listenFor('periods', (cb) => {
-    if (typeof cb === 'function') cb(PERIODS);
+  // NodeCG acknowledgements are error-first and the handler receives
+  // `(data, ack)`: reply with `ack(null, value)`. (Taking the callback as
+  // the first argument never fires — the first argument is the payload,
+  // null when the client sends none — so the reply is silently dropped.)
+  nodecg.listenFor('periods', (data, ack) => {
+    if (ack && !ack.handled) ack(null, PERIODS);
   });
 
   // One round-trip lets every client turn its own wall clock into the server's
   // wall clock. The running-clock display is interpolated locally from
   // `startedAt`, so a client whose clock is off would otherwise show the wrong
   // time until the next state change.
-  nodecg.listenFor('bb:time', (cb) => {
-    if (typeof cb === 'function') cb(Date.now());
+  nodecg.listenFor('bb:time', (data, ack) => {
+    if (ack && !ack.handled) ack(null, Date.now());
   });
 
   nodecg.log.info('basketball-scoreboard extension mounted');
