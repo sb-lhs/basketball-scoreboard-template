@@ -413,7 +413,7 @@
 
   BB.importSeasonCSV = function (text, roster) {
     const rows = BB.parseCSV(text);
-    const result = { roster: BB.clone(roster), matched: 0, skipped: 0, unmatched: [], errors: [] };
+    const result = { roster: BB.clone(roster), matched: 0, created: 0, skipped: 0, unmatched: [], errors: [] };
     if (rows.length < 2) {
       result.errors.push('CSV needs a header row and at least one data row.');
       return result;
@@ -430,6 +430,7 @@
     const cTeam = col('team', 'teamname');
     const cPlayer = col('player', 'name', 'playername');
     const cNumber = col('number', 'num', 'jersey', 'jerseynumber');
+    const cPos = col('position', 'pos');
     const cGames = col('games', 'gp', 'g');
     const cPts = col('points', 'pts', 'seasonpoints', 'totalpoints');
     const cReb = col('rebounds', 'reb', 'seasonrebounds', 'totalrebounds');
@@ -473,10 +474,26 @@
       if (!player && playerName) {
         player = (team.players || []).find(function (p) { return String(p.name || '').trim().toLowerCase() === playerName.toLowerCase(); }) || null;
       }
+      // No existing player matched: create one from the row (name, number,
+      // position, and the season stats applied below), so a CSV can seed a
+      // roster that has not been typed into the Library yet. A row with a
+      // number but no name cannot be created — there would be nothing to
+      // show in the roster — so it is skipped and reported. Later rows for
+      // the same person match the player created here (the search above
+      // runs against team.players, which now includes them), so a repeated
+      // row updates instead of duplicating.
+      let createdPlayer = false;
       if (!player) {
-        result.skipped++;
-        result.unmatched.push('Row ' + (r + 1) + ': no player match for "' + (playerName || ('#' + number)) + '" on ' + team.name);
-        continue;
+        if (!playerName) {
+          result.skipped++;
+          result.unmatched.push('Row ' + (r + 1) + ': no player match for "#' + number + '" on ' + team.name + ' and no name to create one from');
+          continue;
+        }
+        team.players = team.players || [];
+        player = BB.blankPlayer({ name: playerName, number: number, position: cell(cPos) });
+        team.players.push(player);
+        result.created++;
+        createdPlayer = true;
       }
       const games = num(cell(cGames));
       const p = player;
@@ -506,7 +523,7 @@
         if (per != null && p.season.games > 0) mins = per * p.season.games;
       }
       if (mins != null) p.season.seconds = Math.max(0, Math.round(mins * 60));
-      result.matched++;
+      if (!createdPlayer) result.matched++;
     }
     return result;
   };

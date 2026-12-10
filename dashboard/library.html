@@ -240,7 +240,7 @@
     </div>
     <div class="card">
       <h2>CSV import (overwrite)</h2>
-      <p class="note">Header must include <b>team</b> plus <b>player</b> and/or <b>number</b>. Optional columns: <b>games/gp</b>, <b>points/pts</b>, <b>rebounds/reb</b>, <b>assists/ast</b>, <b>minutes/min</b>, or averages <b>ppg</b>, <b>rpg</b>, <b>apg</b>, <b>mpg</b>. Minutes may be decimal. Matched players are overwritten (safe to re-import). Teams are matched by name or abbreviation, then players by jersey number, then exact name.</p>
+      <p class="note">Header must include <b>team</b> plus <b>player</b> and/or <b>number</b>. Optional columns: <b>games/gp</b>, <b>points/pts</b>, <b>rebounds/reb</b>, <b>assists/ast</b>, <b>minutes/min</b>, or averages <b>ppg</b>, <b>rpg</b>, <b>apg</b>, <b>mpg</b>. Minutes may be decimal. Matched players are overwritten (safe to re-import). Teams are matched by name or abbreviation, then players by jersey number, then exact name. If a row’s player isn’t on the team yet, a new player is created from that row (name, number and position if present) — rows for unknown teams, or with a number but no name, are skipped and listed.</p>
       <div class="row">
         <input id="csvFile" type="file" accept=".csv,text/csv">
         <button class="btn" id="csvLoadFile">LOAD FILE INTO BOX</button>
@@ -1003,9 +1003,9 @@
       report.innerHTML = '<span class="bad">' + BB.esc(res.errors.join('\n')) + '</span>';
       return;
     }
-    if (!confirm('Overwrite season totals for ' + res.matched + ' matched player(s)? ' + res.skipped + ' row(s) will be skipped.')) return;
+    if (!confirm('Import CSV? Season totals will be overwritten for ' + res.matched + ' matched player(s), ' + (res.created || 0) + ' new player(s) will be created, and ' + res.skipped + ' row(s) will be skipped.')) return;
     rosterRep.value = res.roster;
-    let html = '<span class="ok">Imported ' + res.matched + ' player(s).</span> ' + res.skipped + ' skipped.';
+    let html = '<span class="ok">Imported ' + res.matched + ' matched player(s); created ' + (res.created || 0) + ' new player(s).</span> ' + res.skipped + ' skipped.';
     if (res.unmatched.length) {
       html += '\n<span class="warn">' + BB.esc(res.unmatched.slice(0, 12).join('\n')) +
         (res.unmatched.length > 12 ? '\n…and ' + (res.unmatched.length - 12) + ' more' : '') + '</span>';
