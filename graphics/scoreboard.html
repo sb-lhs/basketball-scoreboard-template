@@ -300,7 +300,14 @@
     var rgb = hexToRgb(hex);
     if (!rgb) return null;
     var hsl = rgbToHsl(rgb[0], rgb[1], rgb[2]);
-    return hslToHex(hsl[0], Math.min(1, hsl[1] * (satMul || 1)), Math.min(hsl[2], maxL));
+    // ...except near-white kit colours (white/off-white/light greys have
+    // lightness > .8 and little saturation): let more of the actual white
+    // through instead of crushing it to the same mid-grey as every other
+    // colour. Saturated light colours (pastels) are unaffected, and the
+    // heavy text shadows keep white lettering readable on the lightening.
+    var cap = maxL;
+    if (hsl[2] > 0.8 && hsl[1] < 0.3) cap = Math.min(0.88, maxL + 0.25);
+    return hslToHex(hsl[0], Math.min(1, hsl[1] * (satMul || 1)), Math.min(hsl[2], cap));
   }
 
   var lastV = null;
